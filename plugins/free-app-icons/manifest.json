@@ -1,0 +1,16 @@
+{
+	"format": 1,
+	"id": "fractal420.free-app-icons",
+	"name": "Free App Icons",
+	"description": "Unlock Discord's official alternate app icons without Nitro. Use Settings → App Icon after enabling.",
+	"author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
+	"icon": "ImageIcon",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": { "version": ">=1 <2" },
+		"discord": { "version": "*" }
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
