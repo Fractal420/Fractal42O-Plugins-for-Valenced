@@ -14,10 +14,11 @@ import type { PluginSettingsComponent } from '@valenced/plugins/types'
 import type { ComponentProps } from 'react'
 import type { TurboModule } from 'react-native'
 
-const { Button, Stack, TableRow, TableRowGroup, Text } = Design
+const { Button, Stack, TableRow, TableRowGroup, Text, TextInput } = Design
 
 export interface Settings {
 	iconPath?: string
+	shortcutLabel?: string
 }
 
 // react-native-image-crop-picker, which Discord bundles for its own image uploads
@@ -43,6 +44,7 @@ export default function SettingsComponent({ api }: Props) {
 	const settings = api.jsonStorage.use() ?? {}
 	const [busy, setBusy] = useState(false)
 	const iconPath = settings.iconPath
+	const label = settings.shortcutLabel ?? 'Discord'
 
 	const run = (task: () => Promise<void>) => {
 		setBusy(true)
@@ -77,7 +79,7 @@ export default function SettingsComponent({ api }: Props) {
 	}
 
 	const pin = async () => {
-		const pinned = await pinShortcut('Discord')
+		const pinned = await pinShortcut(label.trim() || 'Discord')
 		if (!pinned) throw new Error('The launcher did not pin the shortcut')
 		ToastActionCreators.open('FREE_APP_ICONS_PINNED', {
 			text: 'Shortcut pinned. Check your home screen.',
@@ -112,6 +114,13 @@ export default function SettingsComponent({ api }: Props) {
 					</View>
 				) : null}
 				<Stack spacing={8}>
+					<TextInput
+						label="Shortcut text"
+						placeholder="Discord"
+						value={label}
+						maxLength={25}
+						onChange={value => api.jsonStorage.set({ shortcutLabel: value })}
+					/>
 					<Button
 						variant="primary"
 						disabled={busy || !iconPath}

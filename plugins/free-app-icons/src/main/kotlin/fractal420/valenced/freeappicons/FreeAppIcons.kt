@@ -55,7 +55,11 @@ val freeAppIcons = plugin {
 
         // Pins a home screen shortcut with the saved image that opens Discord.
         registerNativeAsyncMethod("fractal420.free-app-icons.pinShortcut") { args ->
-            val label = (args.firstOrNull() as? String)?.takeIf { it.isNotBlank() } ?: "Discord"
+            val label = (args.firstOrNull() as? String)
+                ?.trim()
+                ?.take(25)
+                ?.takeIf { it.isNotEmpty() }
+                ?: "Discord"
             val context = appContext ?: error("App context is not ready yet")
 
             check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
