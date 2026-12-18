@@ -1,4 +1,4 @@
-import { lookupModule } from '@valenced/modules/finders'
+import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { after, instead } from '@valenced/patcher'
 
@@ -7,9 +7,37 @@ interface PremiumIcon {
 	is_premium?: boolean
 }
 
-/** Clears Nitro flags on an icon or on a list of icons. */
+interface AppIconTypes {
+	FreemiumAppIconIds?: unknown
+	MasterAppIconIds?: unknown
+}
+
+interface AppIconUtils {
+	getIcons?(...args: unknown[]): unknown
+	getOfficialAlternateIcons?(...args: unknown[]): unknown
+	getLimitedAlternateIcons?(...args: unknown[]): unknown
+	getIconById?(...args: unknown[]): unknown
+	[key: string]: unknown
+}
+
+interface ProductCatalog {
+	canUserUse?(...args: unknown[]): unknown
+	APP_ICONS?: unknown
+	[key: string]: unknown
+}
+
+/** Clears Nitro flags on one icon or on a list of icons. */
 function makeFree<T>(icons: T): T {
-	if (!Array.isArray(icons)) return icons
+	if (!Array.isArray(icons)) {
+		if (icons && typeof icons === 'object') {
+			try {
+				const target = icons as PremiumIcon
+				target.isPremium = false
+				target.is_premium = false
+			} catch {}
+		}
+		return icons
+	}
 
 	for (const icon of icons) {
 		if (icon && typeof icon === 'object') {
@@ -26,104 +54,137 @@ function makeFree<T>(icons: T): T {
 
 export default plugin({
 	start({ cleanup, logger }) {
-		const restore: (() => void)[] = []
+		let foundCatalog = false
+		let foundIcons = false
+		let foundTypes = false
 
-		const [iconModule] = lookupModule(
-			withProps('getOfficialAlternateIcons', 'getIcons'),
-		) as unknown as [any]
-		const [idModule] = lookupModule(
-			withProps('FreemiumAppIconIds', 'MasterAppIconIds'),
-		) as unknown as [any]
-		const [constantsModule] = lookupModule(
-			withProps('OFFICIAL_ALTERNATE_ICONS'),
-		) as unknown as [any]
+		// AppIconTypes: FreemiumAppIconIds lists the icons free users can pick.
+		cleanup(
+			getModules(
+				withProps<AppIconTypes>('MasterAppIconIds'),
+				(types: AppIconTypes) => {
+					foundTypes = true
+					const original = types.FreemiumAppIconIds
+					try {
+						types.FreemiumAppIconIds = types.MasterAppIconIds
+					} catch {}
+					makeFree(types.FreemiumAppIconIds)
+					cleanup(() => {
+						try {
+							types.FreemiumAppIconIds = original
+						} catch {}
+					})
+				},
+			),
+		)
 
-		if (iconModule) {
-			try {
-				makeFree(iconModule.getOfficialAlternateIcons?.())
-				makeFree(iconModule.getIcons?.())
-			} catch {}
+		// AppIconUtils: every call that returns icons must return them with no premium flag.
+		cleanup(
+			getModules(
+				withProps<any>('getIcons', 'getOfficialAlternateIcons'),
+				(utils: AppIconUtils) => {
+					foundIcons = true
 
-			if (typeof iconModule.getOfficialAlternateIcons === 'function') {
-				restore.push(
-					instead(iconModule, 'getOfficialAlternateIcons', (_args, original) =>
-						makeFree(original()),
+					if (typeof utils.getIcons === 'function') {
+						cleanup(
+							after(utils as any, 'getIcons', (icons: unknown) =>
+								makeFree(icons),
+							),
+						)
+						try {
+							makeFree(utils.getIcons())
+						} catch {}
+					}
+
+					if (typeof utils.getOfficialAlternateIcons === 'function') {
+						cleanup(
+							after(
+								utils as any,
+								'getOfficialAlternateIcons',
+								(icons: unknown) => makeFree(icons),
+							),
+						)
+						try {
+							makeFree(utils.getOfficialAlternateIcons())
+						} catch {}
+					}
+
+					if (typeof utils.getLimitedAlternateIcons === 'function') {
+						cleanup(
+							after(
+								utils as any,
+								'getLimitedAlternateIcons',
+								(icons: unknown) => makeFree(icons),
+							),
+						)
+					}
+
+					if (typeof utils.getIconById === 'function') {
+						cleanup(
+							after(utils as any, 'getIconById', (icon: unknown) =>
+								makeFree(icon),
+							),
+						)
+					}
+				},
+			),
+		)
+
+		// ProductCatalog: Discord checks the APP_ICONS entitlement here again
+		// when premium state refreshes. Without this, the icon reverts to default.
+		cleanup(
+			getModules(withProps<any>('canUserUse'), (catalog: ProductCatalog) => {
+				if (typeof catalog.canUserUse !== 'function') return
+
+				foundCatalog = true
+				cleanup(
+					instead(
+						catalog as any,
+						'canUserUse',
+						function (this: ProductCatalog, args: unknown[], original: any) {
+							if (
+								catalog.APP_ICONS !== undefined &&
+								args[0] === catalog.APP_ICONS
+							) {
+								return true
+							}
+							return Reflect.apply(original, this, args)
+						},
 					),
 				)
-			}
+			}),
+		)
 
-			if (typeof iconModule.getIcons === 'function') {
-				restore.push(
-					instead(iconModule, 'getIcons', (_args, original) =>
-						makeFree(original()),
-					),
-				)
-			}
-
-			if (typeof iconModule.getIconById === 'function') {
-				restore.push(
-					after(iconModule, 'getIconById', (result: unknown) => {
-						if (result && typeof result === 'object') {
-							try {
-								const target = result as PremiumIcon
-								target.isPremium = false
-								target.is_premium = false
-							} catch {}
-						}
-
-						return result
-					}),
-				)
-			}
-		}
-
-		if (idModule?.MasterAppIconIds) {
-			const original = idModule.FreemiumAppIconIds
-			try {
-				idModule.FreemiumAppIconIds = idModule.MasterAppIconIds
-			} catch {}
-			restore.push(() => {
-				try {
-					idModule.FreemiumAppIconIds = original
-				} catch {}
-			})
-		}
-
-		if (constantsModule) {
-			try {
-				makeFree(
-					typeof constantsModule.OFFICIAL_ALTERNATE_ICONS === 'function'
-						? constantsModule.OFFICIAL_ALTERNATE_ICONS()
-						: constantsModule.OFFICIAL_ALTERNATE_ICONS,
-				)
-				if (Array.isArray(constantsModule.ICONS))
-					makeFree(constantsModule.ICONS)
-			} catch {}
-		}
-
+		// Extra gates some Discord versions use for app icons.
 		for (const method of [
 			'canUseAppIcons',
 			'canUseCustomAppIcons',
 			'isAppIconAvailable',
 		]) {
-			try {
-				const [module] = lookupModule(withProps(method)) as unknown as [any]
-				if (module && typeof module[method] === 'function') {
-					restore.push(instead(module, method, () => true))
-				}
-			} catch {}
+			cleanup(
+				getModules(withProps(method), (module: Record<string, unknown>) => {
+					if (typeof module[method] !== 'function') return
+					cleanup(instead(module as any, method, () => true))
+				}),
+			)
 		}
 
-		logger?.log?.(
-			`Free App Icons: iconModule=${!!iconModule} idModule=${!!idModule} constModule=${!!constantsModule}`,
+		// Constants and lists that can hold premium flags.
+		cleanup(
+			getModules(
+				withProps<any>('OFFICIAL_ALTERNATE_ICONS'),
+				(constants: Record<string, unknown>) => {
+					try {
+						const icons = constants.OFFICIAL_ALTERNATE_ICONS
+						makeFree(typeof icons === 'function' ? icons() : icons)
+						if (Array.isArray(constants.ICONS)) makeFree(constants.ICONS)
+					} catch {}
+				},
+			),
 		)
 
-		cleanup(() => {
-			for (const undo of restore) {
-				try {
-					undo()
-				} catch {}
-			}
-		})
+		logger?.log?.(
+			`Free App Icons: types=${foundTypes} utils=${foundIcons} catalog=${foundCatalog}`,
+		)
 	},
 })
