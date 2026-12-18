@@ -48,14 +48,7 @@ jobs:
 
       - name: Build plugins
         if: steps.plan.outputs.count != '0'
-        run: |
-          set +e
-          ./gradlew --no-daemon packageAllPlugins 2>&1 | tee /tmp/gradle.log
-          status=${PIPESTATUS[0]}
-          if [ "$status" != "0" ]; then
-            echo "::error::LOG:$(tail -120 /tmp/gradle.log | base64 -w0)"
-            exit $status
-          fi
+        run: ./gradlew --no-daemon packageAllPlugins
         env:
           GITHUB_TOKEN: ${{ secrets.READ_PACKAGES_TOKEN }} # For Gradle to download the API dependency.
 
