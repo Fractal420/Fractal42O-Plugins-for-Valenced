@@ -1,3 +1,5 @@
+![Fractal420](FractalLogo.jpg)
+
 # Valenced Plugins
 
 **A collection of plugins by [Fractal420](https://github.com/Fractal420).**
