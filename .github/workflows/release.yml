@@ -53,9 +53,7 @@ jobs:
           ./gradlew --no-daemon packageAllPlugins 2>&1 | tee /tmp/gradle.log
           status=${PIPESTATUS[0]}
           if [ "$status" != "0" ]; then
-            grep -E "e: |error:|FAILED|What went wrong|Caused by|Execution failed|> Task|Could not" /tmp/gradle.log | tail -40 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
+            echo "::error::LOG:$(tail -120 /tmp/gradle.log | base64 -w0)"
             exit $status
           fi
         env:
