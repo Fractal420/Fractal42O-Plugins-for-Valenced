@@ -22,7 +22,7 @@
 - Every push to `main` runs the **Release plugins** workflow. It builds new plugin versions, puts the ZIPs in `pool/` on the `gh-pages` branch, and updates `index.json`.
 - The repository URL for Valenced is `https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/`.
 - To test a change, push to `main`, then refresh the repository in Valenced and update the plugin.
-- The release workflow needs the `READ_PACKAGES_TOKEN` secret. The validate workflow needs the `ACKNOWLEDGE_PR_SECURITY_WARNING` variable set to `true`.
+- The release workflow needs the `READ_PACKAGES_TOKEN` secret (classic token with `read:packages`). JS-only plugins build without it; plugins with Kotlin native code need it to download `app.valenced:api`. The validate workflow needs the `ACKNOWLEDGE_PR_SECURITY_WARNING` variable set to `true`.
 
 ## npm on Termux
 
