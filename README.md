@@ -1,0 +1,57 @@
+![Fractal420](assets/fractal420.jpg)
+
+# Valenced Plugins
+
+**A collection of plugins by [Fractal420](https://github.com/Fractal420).**
+
+Plugins I've built and brought over to Valenced.
+
+## Installation
+
+Add this repository through **Settings → General → Plugins → Add Repository**.
+
+```text
+https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/
+```
+
+---
+
+## What's Inside
+
+### ✦ Original
+
+Plugins developed for this repository.
+
+| Plugin | About |
+|:--|:--|
+| _No plugins yet._ | New plugins will be listed here. |
+
+### ❖ Ported
+
+Plugins originally developed by other authors and adapted for Valenced.
+
+| Plugin | About | Credits |
+|:--|:--|:--|
+| _No plugins yet._ | Ported plugins will be listed here. | |
+
+---
+
+## Development
+
+Requirements: Node 22.18+ (or Bun / Deno 2), JDK 25, and a GitHub token with `read:packages` access for the Valenced API.
+
+```bash
+bun install
+bun run build:dev
+bun run lint
+bun run lint:types
+```
+
+Each plugin lives in `plugins/<name>/` with a `manifest.json`. Plugins with `src/main` contain Kotlin code. Plugins with `js/` contain TypeScript code.
+
+Pushes to `main` trigger the release workflow. It builds new plugin versions, publishes them to the `gh-pages` branch, and regenerates `index.json`.
+
+Set these repository secrets and variables in GitHub before the first release:
+
+- Secret `READ_PACKAGES_TOKEN`: a token that can read packages only.
+- Variable `ACKNOWLEDGE_PR_SECURITY_WARNING`: set to `true` after you require approval for external pull requests.
