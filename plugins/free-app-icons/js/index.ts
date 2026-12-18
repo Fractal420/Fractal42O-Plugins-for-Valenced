@@ -1,6 +1,8 @@
 import { getModules } from '@valenced/modules/finders'
 import { withProps } from '@valenced/modules/finders/filters'
 import { after, instead } from '@valenced/patcher'
+import SettingsComponent from './settings'
+import type { Settings } from './settings'
 
 interface PremiumIcon {
 	isPremium?: boolean
@@ -52,7 +54,8 @@ function makeFree<T>(icons: T): T {
 	return icons
 }
 
-export default plugin({
+export default plugin<{ jsonStorage: Settings }>({
+	jsonStorage: { load: true, default: {} },
 	start({ cleanup, logger }) {
 		let foundCatalog = false
 		let foundIcons = false
@@ -187,4 +190,5 @@ export default plugin({
 			`Free App Icons: types=${foundTypes} utils=${foundIcons} catalog=${foundCatalog}`,
 		)
 	},
+	SettingsComponent,
 })

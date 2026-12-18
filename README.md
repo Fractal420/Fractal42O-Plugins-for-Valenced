@@ -24,7 +24,7 @@ Plugins developed for this repository.
 
 | Plugin | About |
 |:--|:--|
-| **[Free App Icons](plugins/free-app-icons)** | Unlocks Discord's official alternate app icons without Nitro. Use Settings → App Icon after enabling. |
+| **[Free App Icons](plugins/free-app-icons)** | Unlocks Discord's official alternate app icons without Nitro, and pins a home screen shortcut with your own image. Use Settings → App Icon after enabling. |
 
 ### ❖ Ported
 
