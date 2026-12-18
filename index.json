@@ -6,11 +6,11 @@
   "plugins": {
     "fractal420.free-app-icons": {
       "name": "Free App Icons",
-      "description": "Unlock Discord's official alternate app icons without Nitro. Use Settings → App Icon after enabling.",
+      "description": "Unlock Discord's official alternate app icons without Nitro, and pin a home screen shortcut with your own image. Use Settings → App Icon after enabling.",
       "author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
       "icon": "ImageIcon",
       "channels": {
-        "latest": "1.1.0"
+        "latest": "1.2.0"
       },
       "versions": {
         "1.0.0": {
@@ -30,6 +30,19 @@
           "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.free-app-icons@1.1.0.zip",
           "sha256": "23bca8df803f6ad1c40c43c2c17102b37275440e8d6dcd254a9cb8c0792601fe",
           "size": 1218,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.2.0": {
+          "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.free-app-icons@1.2.0.zip",
+          "sha256": "db59648deefd2237220d46747c835bbc92da36fe543525010e7ef56cb11358bb",
+          "size": 8790,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
