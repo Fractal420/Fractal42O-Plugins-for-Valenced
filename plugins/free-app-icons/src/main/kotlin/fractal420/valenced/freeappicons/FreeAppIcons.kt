@@ -93,7 +93,16 @@ val freeAppIcons = plugin {
                     .setIntent(launchIntent)
                     .build()
 
-                manager.requestPinShortcut(shortcut, null)
+                // requestPinShortcut does not change the label or icon of a shortcut
+                // that is already on the home screen. Update it instead.
+                val alreadyPinned = manager.pinnedShortcuts.any { it.id == SHORTCUT_ID }
+                if (alreadyPinned) {
+                    if (!manager.updateShortcuts(listOf(shortcut))) {
+                        manager.requestPinShortcut(shortcut, null)
+                    }
+                } else {
+                    manager.requestPinShortcut(shortcut, null)
+                }
             } finally {
                 bitmap.recycle()
             }
