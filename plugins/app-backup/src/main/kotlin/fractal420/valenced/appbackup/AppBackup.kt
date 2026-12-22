@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
@@ -97,8 +98,17 @@ val appBackup = plugin {
 
         // Apply before the app attaches its context, so nothing reads the old data first.
         if (!late) {
-            runCatching { applyPendingRestore(dataDir, packageName, log) }
+            val restored = runCatching { applyPendingRestore(dataDir, packageName, log) }
                 .onFailure { log.e("Could not apply the backup", it) }
+                .getOrDefault(false)
+            if (restored) {
+                // Valenced has already read the old plugin states and will save them after plugin
+                // loading. Stop now so the old states and theme choices cannot overwrite the backup.
+                // The next start reads the restored state.
+                log.i("Restore applied. Closing the app before old plugin states are saved.")
+                Process.killProcess(Process.myPid())
+                return@start
+            }
         }
 
         scope.withAppContext { context ->
@@ -460,10 +470,11 @@ private fun writeBackup(context: Context, output: OutputStream): BackupStats {
     return BackupStats(files, bytes)
 }
 
-private fun applyPendingRestore(dataDir: File, packageName: String, log: Logger) {
+/** Applies a staged restore. Returns true when a valid backup was applied. */
+private fun applyPendingRestore(dataDir: File, packageName: String, log: Logger): Boolean {
     val staging = stagingDir(dataDir)
     val zipFile = File(staging, RESTORE_ZIP)
-    if (!zipFile.isFile) return
+    if (!zipFile.isFile) return false
 
     val metaFile = File(staging, RESTORE_META)
     val meta = readJson(metaFile)
@@ -498,6 +509,7 @@ private fun applyPendingRestore(dataDir: File, packageName: String, log: Logger)
     } else {
         log.e("Restore failed", result.exceptionOrNull())
     }
+    return outcome != null
 }
 
 private fun restoreFromZip(
@@ -575,6 +587,9 @@ private fun restoreFromZip(
         // Package-named default preferences change name when the app is cloned.
         remapSharedPrefs(extractDir, sourcePackage, targetPackage)
 
+        // Theme, icon and plugin storage files hold absolute paths to the app data folder.
+        remapDataPaths(extractDir, dataDir.absolutePath, sourcePackage, targetPackage, log)
+
         // Discord wraps its session data key with an Android Keystore key tied to the app.
         // Re-wrap the saved data key with this app's key so the restored login still decrypts.
         var note = ""
@@ -611,6 +626,49 @@ private fun remapSharedPrefs(extractDir: File, sourcePackage: String, targetPack
         if (mappedName == name) continue
         runCatching { entry.copyTo(File(prefsDir, mappedName), overwrite = true) }
     }
+}
+
+/**
+ * Rewrites absolute source app data paths in restored JSON and XML files.
+ * Theme choices, plugin storage and preferences use paths under the old package folder.
+ */
+private fun remapDataPaths(
+    extractDir: File,
+    targetDataDir: String,
+    sourcePackage: String,
+    targetPackage: String,
+    log: Logger,
+) {
+    if (sourcePackage.isEmpty()) return
+    if (sourcePackage == targetPackage && targetDataDir == "/data/user/0/$targetPackage") return
+
+    val pattern = Regex(
+        """/data/(?:user/[0-9]+|data)/${Regex.escape(sourcePackage)}(?=[^A-Za-z0-9._-]|$)""",
+    )
+    val replacement = Regex.escapeReplacement(targetDataDir)
+    val maxSize = 5L * 1024 * 1024
+    var changed = 0
+
+    fun walk(dir: File) {
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                walk(child)
+                continue
+            }
+            if (!child.isFile || child.length() > maxSize) continue
+            val name = child.name
+            if (!name.endsWith(".json") && !name.endsWith(".xml")) continue
+            val text = runCatching { child.readText() }.getOrNull() ?: continue
+            if (!text.contains(sourcePackage)) continue
+            val updated = pattern.replace(text, replacement)
+            if (updated == text) continue
+            if (runCatching { child.writeText(updated) }.isSuccess) changed += 1
+        }
+    }
+
+    walk(extractDir)
+    if (changed > 0) log.i("Remapped data paths in $changed files")
 }
 
 private fun swapRestoredData(dataDir: File, extractDir: File) {

@@ -139,7 +139,7 @@ export default function SettingsComponent(_props: Props) {
 						<TableRowGroup title="Restore is ready">
 							<TableRow
 								label={pending.fileName}
-								subLabel="The app loads this backup on the next start. It replaces the current app data."
+								subLabel="The app applies this backup on the next start. It closes after the restore, then open it again."
 							/>
 						</TableRowGroup>
 						<Stack spacing={8}>
@@ -197,7 +197,8 @@ export default function SettingsComponent(_props: Props) {
 					</Text>
 					<Text variant="body-sm/medium" color="text-muted">
 						A restore runs before the app opens its data on the next start. The
-						app restarts when you tap the button above.
+						app closes after the restore. Open it again to use the restored
+						data.
 					</Text>
 				</Stack>
 			</Page>
