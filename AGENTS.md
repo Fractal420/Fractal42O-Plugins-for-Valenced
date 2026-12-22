@@ -82,7 +82,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 - Quick calls: `registerNativeMethod`; suspending disk or network work: `registerNativeAsyncMethod`. JS calls `callNativeMethod`.
 - `reloadApp()` from `@valenced/modules/native/app` restarts the process, so native `start` runs again.
 - File pickers hook `Activity.onActivityResult` and match the request code (`ACTION_CREATE_DOCUMENT` save, `ACTION_OPEN_DOCUMENT` open).
-- App Backup restore details, boot-order kill, old path remap and the Discord Keystore migration are in `valenced-plugins-android-native`. A good restore closes the app on purpose; the user opens it again. Pending phone check: confirm enabled plugins, themes, icons, fonts, backgrounds and plugin settings match the source app after the second open. User report: Rosie fonts, icons and custom background stayed broken on a clone (`app.valenced` to `app.valenced.dc_fractal42o`). Backup data showed Android JSON paths escaped as `\/data\/user\/0\/...`, which 1.0.5/1.0.6 did not match; 1.0.7 matches plain and escaped slashes.
+- App Backup restore details, boot-order kill, old path remap and the Discord Keystore migration are in `valenced-plugins-android-native`. A good restore closes the app on purpose; the user opens it again. Phone check passed (1.0.7): the user confirmed Rosie fonts, icons and custom background load on the clone (`app.valenced` to `app.valenced.dc_fractal42o`) after updating App Backup and opening the app twice. App Backup repairs escaped `\/data\/user\/0\/...` JSON paths that 1.0.5/1.0.6 missed, and restores rewrite both plain and escaped slashes.
 
 ## Done
 
