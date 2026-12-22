@@ -20,6 +20,7 @@ export interface RestoreResult {
 	files: number
 	bytes: number
 	error: string
+	note: string
 }
 
 export interface BackupStatus {

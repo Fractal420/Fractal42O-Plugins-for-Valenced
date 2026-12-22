@@ -128,7 +128,7 @@ export default function SettingsComponent(_props: Props) {
 							label={result.ok ? result.fileName : 'Restore failed'}
 							subLabel={
 								result.ok
-									? `${result.files} files restored`
+									? result.note || `${result.files} files restored`
 									: result.error || 'Could not restore the backup'
 							}
 						/>

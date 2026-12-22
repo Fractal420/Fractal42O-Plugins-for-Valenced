@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import app.valenced.Logger
 import app.valenced.plugins.PluginScope
 import app.valenced.plugins.plugin
@@ -21,6 +24,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,6 +33,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 
@@ -41,6 +49,13 @@ private const val RESTORE_META = "restore.json"
 private const val RESTORE_RESULT = "restore-result.json"
 private const val EXTRACT_DIR = "extract"
 private const val BUFFER_SIZE = 64 * 1024
+
+private const val SECURE_KEY_FIELD = "secureKey"
+private const val KEYSTORE = "AndroidKeyStore"
+private const val KEYSTORE_ALIAS = "wasm_storage"
+private const val SECURE_KEY_PREFS = "wasm_secure_key.xml"
+private const val DATA_KEY_NAME = "data_key"
+private const val SHARED_PREFS_DIR = "shared_prefs"
 
 private val EXCLUDED_TOP = setOf(
     "cache",
@@ -58,6 +73,8 @@ private var pendingPick: CompletableDeferred<Uri?>? = null
 
 private data class BackupStats(val files: Int, val bytes: Long)
 
+private data class RestoreOutcome(val stats: BackupStats, val note: String)
+
 /** Native half of App Backup: zips the app data folder and loads a backup on the next start. */
 @Suppress("UNUSED")
 val appBackup = plugin {
@@ -65,17 +82,20 @@ val appBackup = plugin {
         val scope: PluginScope = this
         val log = scope.log
         val late = scope.startedLate
+        val dataDir = File(scope.appInfo.dataDir)
+        val packageName = scope.appInfo.packageName
         val appContext = AtomicReference<Context?>(null)
 
         installPickerHook(log)
 
+        // Apply before the app attaches its context, so nothing reads the old data first.
+        if (!late) {
+            runCatching { applyPendingRestore(dataDir, packageName, log) }
+                .onFailure { log.e("Could not apply the backup", it) }
+        }
+
         scope.withAppContext { context ->
-            val app = context.applicationContext ?: context
-            appContext.set(app)
-            if (!late) {
-                runCatching { applyPendingRestore(app, log) }
-                    .onFailure { log.e("Could not apply the backup", it) }
-            }
+            appContext.set(context.applicationContext ?: context)
         }
 
         // Zips the app data folder to a file the user picks.
@@ -113,7 +133,7 @@ val appBackup = plugin {
             if (uri == null) {
                 null
             } else {
-                val staging = stagingDir(context)
+                val staging = stagingDir(File(context.applicationInfo.dataDir))
                 staging.mkdirs()
                 val zipFile = File(staging, RESTORE_ZIP)
                 val metaFile = File(staging, RESTORE_META)
@@ -135,6 +155,8 @@ val appBackup = plugin {
                         put("createdAt", info.optLong("createdAt", 0L))
                         put("packageName", info.optString("package", ""))
                         put("size", zipFile.length())
+                        val secureKey = info.optString(SECURE_KEY_FIELD, "")
+                        if (secureKey.isNotEmpty()) put(SECURE_KEY_FIELD, secureKey)
                     }
                     metaFile.writeText(meta.toString())
                     metaToMap(meta)
@@ -149,7 +171,7 @@ val appBackup = plugin {
         // Deletes the staged restore so the next start leaves the data alone.
         registerNativeAsyncMethod("fractal420.app-backup.cancelRestore") {
             val context = appContext.get() ?: error("App context is not ready yet")
-            val staging = stagingDir(context)
+            val staging = stagingDir(File(context.applicationInfo.dataDir))
             File(staging, RESTORE_ZIP).delete()
             File(staging, RESTORE_META).delete()
             true
@@ -218,8 +240,8 @@ private suspend fun HostScope.pickUri(intent: Intent): Uri? {
 private fun timestamp(): String =
     SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
-private fun stagingDir(context: Context): File =
-    File(File(context.applicationInfo.dataDir), STAGING_DIR)
+private fun stagingDir(dataDir: File): File =
+    File(dataDir, STAGING_DIR)
 
 private fun isExcludedTop(name: String): Boolean =
     name in EXCLUDED_TOP || name.startsWith(".restore-old-")
@@ -254,10 +276,11 @@ private fun resultToMap(json: JSONObject): Map<String, Any?> = mapOf(
     "files" to json.optInt("files", 0),
     "bytes" to json.optLong("bytes", 0L).toDouble(),
     "error" to json.optString("error", ""),
+    "note" to json.optString("note", ""),
 )
 
 private fun statusMap(context: Context): Map<String, Any?> {
-    val staging = stagingDir(context)
+    val staging = stagingDir(File(context.applicationInfo.dataDir))
     val pending = if (File(staging, RESTORE_ZIP).isFile) {
         readJson(File(staging, RESTORE_META))
     } else {
@@ -306,11 +329,14 @@ private fun writeBackup(context: Context, output: OutputStream): BackupStats {
     var files = 0
     var bytes = 0L
 
+    val secureKey = readWasmDataKey(dataDir)
+
     ZipOutputStream(BufferedOutputStream(output)).use { zip ->
         val info = JSONObject().apply {
             put("format", BACKUP_FORMAT)
             put("package", context.packageName)
             put("createdAt", System.currentTimeMillis())
+            if (secureKey != null) put(SECURE_KEY_FIELD, secureKey)
         }
         zip.putNextEntry(ZipEntry(INFO_ENTRY))
         zip.write(info.toString().toByteArray(Charsets.UTF_8))
@@ -360,15 +386,15 @@ private fun writeBackup(context: Context, output: OutputStream): BackupStats {
     return BackupStats(files, bytes)
 }
 
-private fun applyPendingRestore(context: Context, log: Logger) {
-    val staging = stagingDir(context)
+private fun applyPendingRestore(dataDir: File, packageName: String, log: Logger) {
+    val staging = stagingDir(dataDir)
     val zipFile = File(staging, RESTORE_ZIP)
     if (!zipFile.isFile) return
 
     val metaFile = File(staging, RESTORE_META)
     val meta = readJson(metaFile)
-    val result = runCatching { restoreFromZip(context, zipFile) }
-    val stats = result.getOrNull()
+    val result = runCatching { restoreFromZip(dataDir, zipFile, meta, packageName, log) }
+    val outcome = result.getOrNull()
 
     val resultJson = JSONObject().apply {
         put("ok", result.isSuccess)
@@ -377,9 +403,10 @@ private fun applyPendingRestore(context: Context, log: Logger) {
             "fileName",
             meta?.optString("fileName", "")?.takeIf { it.isNotEmpty() } ?: zipFile.name,
         )
-        if (stats != null) {
-            put("files", stats.files)
-            put("bytes", stats.bytes.toDouble())
+        if (outcome != null) {
+            put("files", outcome.stats.files)
+            put("bytes", outcome.stats.bytes.toDouble())
+            if (outcome.note.isNotEmpty()) put("note", outcome.note)
         } else {
             val error = result.exceptionOrNull()
             put("error", error?.message ?: error?.toString() ?: "Restore failed")
@@ -392,16 +419,21 @@ private fun applyPendingRestore(context: Context, log: Logger) {
     runCatching { metaFile.delete() }
     runCatching { zipFile.delete() }
 
-    if (stats != null) {
-        log.i("Restore applied: ${stats.files} files, ${stats.bytes} bytes")
+    if (outcome != null) {
+        log.i("Restore applied: ${outcome.stats.files} files, ${outcome.stats.bytes} bytes")
     } else {
         log.e("Restore failed", result.exceptionOrNull())
     }
 }
 
-private fun restoreFromZip(context: Context, zipFile: File): BackupStats {
-    val dataDir = File(context.applicationInfo.dataDir)
-    val staging = stagingDir(context)
+private fun restoreFromZip(
+    dataDir: File,
+    zipFile: File,
+    meta: JSONObject?,
+    targetPackage: String,
+    log: Logger,
+): RestoreOutcome {
+    val staging = stagingDir(dataDir)
     val extractDir = File(staging, EXTRACT_DIR)
     extractDir.deleteRecursively()
     if (!extractDir.mkdirs() && !extractDir.isDirectory) {
@@ -411,6 +443,7 @@ private fun restoreFromZip(context: Context, zipFile: File): BackupStats {
     val buffer = ByteArray(BUFFER_SIZE)
     val extractRoot = extractDir.canonicalPath
     var infoFound = false
+    var sourcePackage = meta?.optString("packageName", "").orEmpty()
     var files = 0
     var bytes = 0L
 
@@ -426,6 +459,9 @@ private fun restoreFromZip(context: Context, zipFile: File): BackupStats {
                         val info = JSONObject(text)
                         if (info.optInt("format", -1) != BACKUP_FORMAT) {
                             error("This backup uses a format this plugin does not support")
+                        }
+                        if (sourcePackage.isEmpty()) {
+                            sourcePackage = info.optString("package", "")
                         }
                         infoFound = true
                     } else if (parts.isNotEmpty() && !rawName.endsWith("/")) {
@@ -461,12 +497,45 @@ private fun restoreFromZip(context: Context, zipFile: File): BackupStats {
         }
 
         if (!infoFound) error("This file is not a Valenced backup")
+
+        // Package-named default preferences change name when the app is cloned.
+        remapSharedPrefs(extractDir, sourcePackage, targetPackage)
+
+        // Discord wraps its session data key with an Android Keystore key tied to the app.
+        // Re-wrap the saved data key with this app's key so the restored login still decrypts.
+        var note = ""
+        val secureKey = meta?.optString(SECURE_KEY_FIELD, "").orEmpty()
+        if (secureKey.isNotEmpty()) {
+            val keyPrefs = File(File(extractDir, SHARED_PREFS_DIR), SECURE_KEY_PREFS)
+            if (!rewrapWasmSecureKey(keyPrefs, secureKey)) {
+                note = "The restored login key could not be updated for this app. Sign in again."
+                log.w(note)
+            }
+        } else if (sourcePackage.isNotEmpty() && sourcePackage != targetPackage) {
+            note = "This backup has no login key. The account may not restore on another app."
+            log.w(note)
+        }
+
         swapRestoredData(dataDir, extractDir)
         extractDir.deleteRecursively()
-        return BackupStats(files, bytes)
+        return RestoreOutcome(BackupStats(files, bytes), note)
     } catch (e: Throwable) {
         extractDir.deleteRecursively()
         throw e
+    }
+}
+
+private fun remapSharedPrefs(extractDir: File, sourcePackage: String, targetPackage: String) {
+    if (sourcePackage.isEmpty() || targetPackage.isEmpty() || sourcePackage == targetPackage) return
+    val prefsDir = File(extractDir, SHARED_PREFS_DIR)
+    val entries = prefsDir.listFiles()?.toList() ?: return
+    for (entry in entries) {
+        if (!entry.isFile) continue
+        val name = entry.name
+        if (!name.startsWith(sourcePackage)) continue
+        val mappedName = targetPackage + name.removePrefix(sourcePackage)
+        if (mappedName == name) continue
+        runCatching { entry.copyTo(File(prefsDir, mappedName), overwrite = true) }
     }
 }
 
@@ -513,3 +582,83 @@ private fun swapRestoredData(dataDir: File, extractDir: File) {
 
     for ((_, old) in moved) old?.deleteRecursively()
 }
+
+private fun readPrefString(file: File, name: String): String? {
+    if (!file.isFile) return null
+    val text = runCatching { file.readText() }.getOrNull() ?: return null
+    val pattern = Regex("""<string name="${Regex.escape(name)}">([^<]*)</string>""")
+    return pattern.find(text)?.groupValues?.get(1)
+}
+
+private fun setPrefStringInXml(xml: String, name: String, value: String): String {
+    val element = Regex("""<string name="${Regex.escape(name)}">[^<]*</string>""")
+    val replacement = """<string name="$name">$value</string>"""
+    if (element.containsMatchIn(xml)) {
+        return element.replace(xml) { replacement }
+    }
+    val emptyMap = Regex("""<map\s*/>""")
+    if (emptyMap.containsMatchIn(xml)) {
+        return emptyMap.replace(xml) { """<map>$replacement</map>""" }
+    }
+    if (xml.contains("</map>")) {
+        return xml.replace("</map>", "$replacement</map>")
+    }
+    return xml
+}
+
+/** Reads the Android Keystore-wrapped data key that protects Discord's secure storage. */
+private fun readWasmDataKey(dataDir: File): String? = runCatching {
+    val prefsFile = File(File(dataDir, SHARED_PREFS_DIR), SECURE_KEY_PREFS)
+    val stored = readPrefString(prefsFile, DATA_KEY_NAME) ?: return@runCatching null
+    val wrapped = Base64.decode(stored, Base64.NO_WRAP)
+    if (wrapped.size <= 12) return@runCatching null
+    val key = getExistingWasmKey() ?: return@runCatching null
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, wrapped, 0, 12))
+    val raw = cipher.doFinal(wrapped, 12, wrapped.size - 12)
+    Base64.encodeToString(raw, Base64.NO_WRAP)
+}.getOrNull()
+
+private fun getExistingWasmKey(): SecretKey? = runCatching {
+    val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+    val entry = keyStore.getEntry(KEYSTORE_ALIAS, null)
+    (entry as? KeyStore.SecretKeyEntry)?.secretKey
+}.getOrNull()
+
+private fun getOrCreateWasmKey(): SecretKey? {
+    getExistingWasmKey()?.let { return it }
+    return runCatching {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        generator.generateKey()
+    }.getOrNull()
+}
+
+/** Re-encrypts the restored data key with this app's own Android Keystore key. */
+private fun rewrapWasmSecureKey(prefsFile: File, rawDataKeyBase64: String): Boolean = runCatching {
+    val raw = Base64.decode(rawDataKeyBase64, Base64.NO_WRAP)
+    val key = getOrCreateWasmKey() ?: return@runCatching false
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    val sealed = cipher.iv + cipher.doFinal(raw)
+    val wrapped = Base64.encodeToString(sealed, Base64.NO_WRAP)
+
+    val xml = if (prefsFile.isFile) {
+        prefsFile.readText()
+    } else {
+        "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n</map>\n"
+    }
+    val updated = setPrefStringInXml(xml, DATA_KEY_NAME, wrapped)
+    if (updated == xml && !xml.contains(wrapped)) return@runCatching false
+    prefsFile.parentFile?.mkdirs()
+    prefsFile.writeText(updated)
+    true
+}.getOrDefault(false)
