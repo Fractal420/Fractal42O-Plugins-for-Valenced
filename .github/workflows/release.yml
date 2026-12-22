@@ -22,6 +22,7 @@ env:
   PAGES_BASE_URL: ${{ vars.PAGES_BASE_URL }}
   POOL_REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
   PLAN: ${{ github.workspace }}/releases.json
+  GRADLE_OPTS: --enable-native-access=ALL-UNNAMED
 
 jobs:
   release:
@@ -32,7 +33,7 @@ jobs:
           fetch-depth: 0 # Existing tags, so a re-run doesn't try to recreate one.
 
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25

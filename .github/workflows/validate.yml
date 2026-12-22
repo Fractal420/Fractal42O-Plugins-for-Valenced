@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25
@@ -46,6 +46,7 @@ jobs:
         run: ./gradlew --no-daemon packageAllPlugins
         env:
           GITHUB_TOKEN: ${{ secrets.READ_PACKAGES_TOKEN }} # For Gradle to download the API dependency. Read the warning above about this token.
+          GRADLE_OPTS: --enable-native-access=ALL-UNNAMED
 
       - name: Generate index from built artifacts
         run: |
