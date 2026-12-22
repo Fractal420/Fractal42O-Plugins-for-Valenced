@@ -1,23 +1,32 @@
 # valenced-plugins-settings-ui
 
-Use this skill when changing a plugin settings screen or adding a settings UI.
+Use this skill when adding or changing a plugin settings screen. Source: App Backup and Free App Icons settings screens.
 
 ## Steps
 
 1. Put the screen in `plugins/<name>/js/settings.tsx` and register it in `js/index.ts` as `SettingsComponent`.
 2. Use Valenced and Discord components, not custom UI:
    - `import Page from '@valenced/components/Page'`
-   - `import { Design } from '@valenced/discord/design'` and take `Button`, `Stack`, `TableRow`, `TableRowGroup`, `Text` from `Design`
-   - `ToastActionCreators.open('ID', { text, variant: 'success' | 'critical' })` from `@valenced/discord/actions`
-   - `reloadApp` from `@valenced/modules/native/app` for a restart button
-   - Wrap the page in `ScrollView` and `Page spacing={16}`.
-3. Keep the pattern from `plugins/app-backup/js/settings.tsx`:
-   - `SettingsComponent` takes `PluginSettingsComponent` props.
-   - `useEffect` loads status on mount; `useCallback` for refresh; `busy` disables rows and buttons while a native call runs.
-   - Show errors with a critical toast. Catch every promise and return a clear message.
-   - Use `TableRowGroup` with `TableRow` for actions and status. Use `Button variant="primary"` for the main action and `variant="secondary"` for cancel.
-   - Tell the user when the app must restart. Do not hide a pending state.
-4. Keep text short and plain. Explain what the action does and what it changes.
-5. Call native methods only through wrappers in `js/native.ts`. Do not call a method before the app context is ready; show the native error in a toast instead.
-6. Run `bun run lint` and `bun run lint:types`. If you change native methods too, follow `valenced-plugins-android-native`.
-7. Test the screen in Valenced when possible. If not tested, say so.
+   - `import { ToastActionCreators } from '@valenced/discord/actions'`
+   - `import { Design } from '@valenced/discord/design'` and take `Button`, `Stack`, `TableRow`, `TableRowGroup`, `Text` (and `TextInput` if needed) from `Design`
+   - `import { reloadApp } from '@valenced/modules/native/app'` for a restart button
+   - `import { ScrollView } from 'react-native'` around `Page spacing={16}`
+3. Follow the existing screen pattern:
+   - `type Props = ComponentProps<PluginSettingsComponent<{ jsonStorage: Settings }>>` when the plugin has saved settings; use `ComponentProps<PluginSettingsComponent>` otherwise.
+   - Read state with `api.jsonStorage.use() ?? {}` and write with `api.jsonStorage.set({ key: value })`. Persist no native paths elsewhere.
+   - Load native status in `useEffect` with a `refresh` callback; set no state after unmount if you can avoid it.
+   - Use one `run(task)` helper that sets `busy`, catches errors, and clears `busy` in `finally`. Pass `disabled={busy}` to rows and buttons.
+   - Show errors with `ToastActionCreators.open('<PLUGIN>_ERROR', { text: message, variant: 'critical' })`. Show success with `variant: 'success'` and a short result line.
+   - Use `TableRowGroup title="..."` and `TableRow label="..." subLabel="..." arrow disabled onPress` for actions and status. Use `Button variant="primary"` for the main action and `variant="secondary"` for cancel.
+   - Text uses `Text variant="body-sm/medium" color="text-muted"`. Keep it short and say what the action changes.
+4. For image picking, reuse Discord's bundled image crop picker through `TurboModuleRegistry.get('RNCImageCropPicker')`. Handle the cancel error code `E_PICKER_CANCELLED` as a normal return. Native `Image` URIs need a `file://` prefix when the stored path has none.
+5. Restart: explain that the app must restart, then call `reloadApp`. Never hide a pending state.
+6. Call native methods only through `js/native.ts` wrappers. If the app context is not ready, show the native error in a toast.
+7. Run `bun run lint` and `bun run lint:types`. If native methods changed, follow `valenced-plugins-android-native`.
+
+## Pitfalls
+
+- Do not import React Native `Text` or `Button` instead of `Design`.
+- Do not leave a button promise uncaught; wrap it in `run`.
+- Do not hardcode strings that duplicate status returned by native code.
+- Test in Valenced when possible. If not tested, say so in the report.

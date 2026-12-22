@@ -59,6 +59,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 | App Backup (`plugins/app-backup`) | `fractal420.app-backup` | Kotlin ZIP save and boot-time restore; TS settings screen. |
 | Free App Icons (`plugins/free-app-icons`) | `fractal420.free-app-icons` | JS patch for alternate icons; Kotlin PNG crop and home screen shortcut; TS settings screen. |
 
+- Agent pointer files: `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`. They send other agents to this file.
 - Key files: `plugins/<name>/manifest.json`, `plugins/<name>/js/` (`index.ts`, `settings.tsx`, `native.ts`), `plugins/<name>/src/main/kotlin/`, `plugins/<name>/tsconfig.json`.
 - Root files: `README.md`, `package.json`, `tsconfig.base.json`, `repo.config.json`, `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`, `.npmrc`.
 - Workflows: `.github/workflows/release.yml` (push to `main`), `validate.yml` (PRs), `publish-index.yml`; helpers in `.github/scripts/`.

@@ -1,16 +1,64 @@
 # valenced-plugins-android-native
 
-Use this skill when changing a plugin's Kotlin native half or the JS/native bridge.
+Use this skill for a plugin's Kotlin native code or JS/native bridge. Source: App Backup and Free App Icons code, Valenced native docs.
 
-## Steps
+## Files and manifest
 
-1. Put Kotlin in `plugins/<name>/src/main/kotlin/...`. Add `dist.android.path` (`plugin.jar`) and `dist.android.class` to `manifest.json`. Keep the plugin `id` stable and raise `version`.
-2. Use `@file:JvmName("...")` and expose one `val x = plugin { start { ... } stop { ... } }`. The package and class name must match `dist.android.class`.
-3. Native `start` runs at app boot before the app opens its data. Use `scope.appInfo.dataDir` for early file work. `scope.withAppContext` and `scope.withAppActivity` wait for the app context or activity. Do not rely on the context for boot-time restore.
-4. Register methods with `registerNativeMethod` (quick calls) or `registerNativeAsyncMethod` (suspending disk or network work). Call them from JS with `callNativeMethod`. Declare types in `js/native.ts` with `declare module '@valenced/modules/native'`.
-5. To restart the app after a staged change, call `reloadApp()` from `@valenced/modules/native/app`. It restarts the process, so native `start` runs again.
-6. For file pickers, hook `Activity.onActivityResult` and match your request code. Use `ACTION_CREATE_DOCUMENT` to save and `ACTION_OPEN_DOCUMENT` to open.
-7. Read the Valenced native docs (`https://valenced.app/docs/plugin-development/api-reference/native`) and source (`https://github.com/Valenced/valenced`) when you depend on lifecycle or bridge details. `scope.appInfo`, `pluginDir` and `storageDir` are available on native `PluginScope`.
-8. App Backup restore details: staging is `<dataDir>/.app-backup-staging`. Restore swaps top-level data folders from the ZIP and skips `cache`, `code_cache`, `lib`, staging and old restore folders. Discord stores its session in `shared_prefs/wasm_secure_storage`; its data key is in `shared_prefs/wasm_secure_key.xml` (`data_key`), wrapped by the AndroidKeyStore alias `wasm_storage` (AES-GCM, 12-byte IV prefix, Base64 NO_WRAP). Save stores the raw data key in `backup-info.json`; restore re-wraps it with the target app's key before swapping files. Also copy `shared_prefs/<source-package>_preferences.xml` to the target package name.
-9. Check local compile with JDK 25, `kotlinc`, Android 36 `android.jar`, `xposed.jar`, `coroutines.jar` and Valenced API stubs when they exist. Otherwise push and read the Release plugins build log for Kotlin errors and warnings.
-10. Never claim device behavior without a device test. Tell the user what to test in Valenced.
+- Kotlin: `plugins/<name>/src/main/kotlin/<package path>/<ClassName>.kt`. `src/main/AndroidManifest.xml` only needs `<manifest xmlns:android="http://schemas.android.com/apk/res/android" />` unless the plugin needs Android components.
+- Manifest: add `"dist": { "script": "index.js", "android": { "path": "plugin.jar", "class": "fractal420.valenced.<name>.<ClassName>" } }`. Raise `version`; never change `id`.
+- Use `@file:JvmName("<ClassName>")`, `package fractal420.valenced.<lowername>`, and one file-level `val <value> = plugin { start { ... } }`. The package and class name must match `dist.android.class`.
+- Add types with `@Suppress("UNUSED")` on the top-level `val` (the loader uses it by name).
+
+## Native lifecycle
+
+- `start` runs at app boot before the app opens data. `this` has `appInfo.dataDir`, `appInfo.packageName`, `storageDir`, `pluginDir`, `log`, and `startedLate`.
+- Use `appInfo.dataDir` at boot. Do not use `withAppContext` for boot-time file work. Use `withAppContext { context -> ... }` to store the app context for later methods, and `withAppActivity { activity -> ... }` to wait for the current activity.
+- If `startedLate` is true, the app is already running. Do not swap data folders then. Apply pending boot work only on a normal boot (App Backup does this).
+- Log with `log.i(...)` and `log.e("message", throwable)`. Wrap boot work in `runCatching` so a bad backup cannot crash the app.
+- `stop` is only needed to undo hooks or registrations. JS `cleanup` handles JS patchers.
+
+## Bridge methods
+
+- Register inside `start`:
+  - `registerNativeAsyncMethod("<plugin-id>.<method>") { args -> ... }` for disk, picker or other suspending work.
+  - `registerNativeMethod("<plugin-id>.<method>") { args -> ... }` for quick non-suspending calls.
+  - Imports come from `app.valenced.xposed.api`.
+- Method names use `<manifest id>.<camelCase>`, for example `fractal420.app-backup.save` and `fractal420.free-app-icons.pinShortcut`.
+- Values cross the bridge as JSON-like values. `Map<String, Any?>` becomes an object. Kotlin `Long` becomes a JS `number`.
+- JS side in `plugins/<name>/js/native.ts`: wrap each call with `callNativeMethod('<id>.<method>', [args])` and declare it:
+  ```ts
+  declare module '@valenced/modules/native' {
+    interface NativeMethods {
+      '<id>.<method>': [[arg: string], ReturnType]
+    }
+  }
+  ```
+  Argument array and return type must match Kotlin exactly.
+- Report errors with `error("clear message")` or `check(...)`. The JS promise rejects. The settings screen must catch it and show a critical toast.
+- Validate arguments: `as? String`, trim, length limits, `File(path).isFile`, and `canonicalPath` checks before reading or writing.
+
+## File pickers
+
+- App Backup pattern in `AppBackup.kt`: install one Xposed hook on `Activity.onActivityResult` with `XposedBridge.hookAllMethods`. Match your request code, ignore others, and complete a `CompletableDeferred<Uri?>`.
+- Start the picker with `activity.startActivityForResult(intent, PICK_REQUEST_CODE)` on the UI thread inside `withAppActivity`. Reject a second picker while one is open. Cancel resolves `null`.
+- Save with `Intent.ACTION_CREATE_DOCUMENT` plus `EXTRA_TITLE`. Open with `Intent.ACTION_OPEN_DOCUMENT`. Add `CATEGORY_OPENABLE` and set the MIME type.
+- Copy picked content right away because URI access is short-lived. Delete partial files when an error occurs.
+- Free App Icons uses Discord's bundled `RNCImageCropPicker` from JS instead of a native picker. Native code validates and stores the path.
+
+## Restart
+
+- `reloadApp()` from `@valenced/modules/native/app` restarts the app from JS. The new process runs native `start` again, so a staged restore applies.
+
+## App Backup invariants
+
+- Staging folder: `<dataDir>/.app-backup-staging` with `restore.zip`, `restore.json`, `restore-result.json` and an `extract/` temp folder. Temp extraction uses `.app-backup-restore-tmp`; old swaps use `.restore-old-...`.
+- Backup ZIP: `backup-info.json` at the root with `format: 1`, `package`, `createdAt` and `secureKey` (raw Discord data key when present). Skip top-level `cache`, `code_cache`, `lib`, staging and temp folders. Reject ZIP entries that escape the canonical data directory.
+- Discord login: `shared_prefs/wasm_secure_storage` holds the session. The key file is `shared_prefs/wasm_secure_key.xml` (`data_key`), wrapped by the AndroidKeyStore alias `wasm_storage` (AES-GCM, 12-byte IV prefix, Base64 NO_WRAP). Save reads the raw key; restore re-wraps it with the target app's key. Copy `shared_prefs/<source-package>_preferences.xml` to `<target-package>_preferences.xml` safely.
+- Restore runs only at boot (`startedLate` false), before the app opens its data. Save the outcome in `restore-result.json` with `ok`, `at`, `fileName`, `files`, `bytes`, `error`, `note`. Roll back on failure and clean staging after a result so the restore cannot repeat.
+- Free App Icons: crop to a centered square and scale to 432 px, recycle bitmaps, guard `Build.VERSION.SDK_INT >= Build.VERSION_CODES.O`, and update the pinned shortcut with `updateShortcuts` when it already exists.
+
+## Checks and test
+
+- Run `bun run lint` and `bun run lint:types` for JS changes.
+- Compile Kotlin locally only when JDK 25, `kotlinc`, Android 36 `android.jar`, `xposed.jar`, `coroutines.jar` and Valenced API stubs are available. Otherwise push and let Release plugins compile it.
+- Never claim phone behavior without a phone test. Tell the user what to test in Valenced after updating the plugin.
