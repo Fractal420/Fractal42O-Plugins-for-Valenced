@@ -57,6 +57,7 @@ private const val RESTORE_META = "restore.json"
 private const val RESTORE_RESULT = "restore-result.json"
 private const val EXTRACT_DIR = "extract"
 private const val BUFFER_SIZE = 64 * 1024
+private const val MAX_PATH_FILE_BYTES = 16L * 1024 * 1024
 
 private const val SECURE_KEY_FIELD = "secureKey"
 private const val KEYSTORE = "AndroidKeyStore"
@@ -109,6 +110,13 @@ val appBackup = plugin {
                 Process.killProcess(Process.myPid())
                 return@start
             }
+        }
+
+        // A clone or an older backup can keep theme paths that point to another package's
+        // folder. Fix them before themes read the files again.
+        if (!late) {
+            runCatching { repairOldDataPaths(dataDir, log) }
+                .onFailure { log.e("Could not check old data paths", it) }
         }
 
         scope.withAppContext { context ->
@@ -588,7 +596,7 @@ private fun restoreFromZip(
         remapSharedPrefs(extractDir, sourcePackage, targetPackage)
 
         // Theme, icon and plugin storage files hold absolute paths to the app data folder.
-        remapDataPaths(extractDir, dataDir.absolutePath, sourcePackage, targetPackage, log)
+        val remap = remapDataPaths(extractDir, dataDir.absolutePath, sourcePackage, log)
 
         // Discord wraps its session data key with an Android Keystore key tied to the app.
         // Re-wrap the saved data key with this app's key so the restored login still decrypts.
@@ -603,6 +611,10 @@ private fun restoreFromZip(
         } else if (sourcePackage.isNotEmpty() && sourcePackage != targetPackage) {
             note = "This backup has no login key. The account may not restore on another app."
             log.w(note)
+        }
+        if (remap.changed > 0) {
+            val pathNote = "Updated old file paths in ${remap.changed} files."
+            note = if (note.isEmpty()) pathNote else "$note $pathNote"
         }
 
         swapRestoredData(dataDir, extractDir)
@@ -628,47 +640,78 @@ private fun remapSharedPrefs(extractDir: File, sourcePackage: String, targetPack
     }
 }
 
+private data class PathRemapResult(val changed: Int, val skipped: Int)
+
+/** Matches a data path owned by another package that points at Valenced's own files. */
+private val OTHER_APP_PATH = Regex(
+    """/data/(?:user/[0-9]+|data)/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+(?=/files/(?:valenced|pyoncord)/)""",
+)
+
 /**
- * Rewrites absolute source app data paths in restored JSON and XML files.
+ * Rewrites absolute app data paths under another package folder in JSON and XML files.
  * Theme choices, plugin storage and preferences use paths under the old package folder.
  */
 private fun remapDataPaths(
     extractDir: File,
     targetDataDir: String,
     sourcePackage: String,
-    targetPackage: String,
     log: Logger,
-) {
-    if (sourcePackage.isEmpty()) return
-    if (sourcePackage == targetPackage && targetDataDir == "/data/user/0/$targetPackage") return
+): PathRemapResult = rewriteDataPaths(listOf(extractDir), targetDataDir, sourcePackage, log)
 
-    val pattern = Regex(
-        """/data/(?:user/[0-9]+|data)/${Regex.escape(sourcePackage)}(?=[^A-Za-z0-9._-]|$)""",
+/**
+ * Fixes old package paths left in plugin storage after a clone or an earlier restore.
+ * Runs at boot before plugins load, so restored themes, fonts, icons and backgrounds can load.
+ */
+private fun repairOldDataPaths(dataDir: File, log: Logger) {
+    val roots = listOf(
+        File(dataDir, "shared_prefs"),
+        File(File(dataDir, "files/valenced/plugins"), "storage"),
+        File(dataDir, "files/pyoncord"),
     )
+    rewriteDataPaths(roots, dataDir.absolutePath, "", log)
+}
+
+private fun rewriteDataPaths(
+    roots: List<File>,
+    targetDataDir: String,
+    sourcePackage: String,
+    log: Logger,
+): PathRemapResult {
     val replacement = Regex.escapeReplacement(targetDataDir)
-    val maxSize = 5L * 1024 * 1024
+    val exact = sourcePackage.takeIf { it.isNotEmpty() }?.let {
+        Regex(
+            """/data/(?:user/[0-9]+|data)/${Regex.escape(it)}(?=[^A-Za-z0-9._-]|$)""",
+        )
+    }
     var changed = 0
+    var skipped = 0
+
+    fun handle(file: File) {
+        if (!file.isFile) return
+        val name = file.name
+        if (!name.endsWith(".json") && !name.endsWith(".xml")) return
+        if (file.length() > MAX_PATH_FILE_BYTES) {
+            if (name == "state.json" || name == "storage.json") skipped += 1
+            return
+        }
+        val text = runCatching { file.readText() }.getOrNull() ?: return
+        var updated = if (exact != null) exact.replace(text, replacement) else text
+        updated = OTHER_APP_PATH.replace(updated, replacement)
+        if (updated == text) return
+        if (runCatching { file.writeText(updated) }.isSuccess) changed += 1
+    }
 
     fun walk(dir: File) {
         val children = dir.listFiles() ?: return
         for (child in children) {
-            if (child.isDirectory) {
-                walk(child)
-                continue
-            }
-            if (!child.isFile || child.length() > maxSize) continue
-            val name = child.name
-            if (!name.endsWith(".json") && !name.endsWith(".xml")) continue
-            val text = runCatching { child.readText() }.getOrNull() ?: continue
-            if (!text.contains(sourcePackage)) continue
-            val updated = pattern.replace(text, replacement)
-            if (updated == text) continue
-            if (runCatching { child.writeText(updated) }.isSuccess) changed += 1
+            if (child.isDirectory) walk(child) else handle(child)
         }
     }
 
-    walk(extractDir)
-    if (changed > 0) log.i("Remapped data paths in $changed files")
+    roots.forEach(::walk)
+    if (changed > 0) log.i("Updated old app data paths in $changed files")
+    if (skipped > 0) log.w("Skipped $skipped large theme files while checking old paths")
+    return PathRemapResult(changed, skipped)
 }
 
 private fun swapRestoredData(dataDir: File, extractDir: File) {
