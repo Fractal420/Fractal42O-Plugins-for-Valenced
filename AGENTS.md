@@ -13,7 +13,7 @@ Work only in this repository: `Fractal420/Fractal42O-Plugins-for-Valenced`.
 
 - Keep shared project skills in `docs/skills/<name>.md`. Every agent uses these repo files. Do not depend on account-only skills for project work.
 - Start every skill name with `valenced-plugins-` so the skill shows which project it belongs to.
-- Use `valenced-plugins-repo-map`, `valenced-plugins-fast-change-loop`, `valenced-plugins-token-light-work`, `valenced-plugins-work-updates` and `valenced-plugins-ci-wait-check` for routine work.
+- Use `valenced-plugins-repo-map`, `valenced-plugins-fast-change-loop`, `valenced-plugins-token-light-work`, `valenced-plugins-work-updates`, `valenced-plugins-ci-wait-check`, `valenced-plugins-android-native`, `valenced-plugins-new-plugin`, `valenced-plugins-release`, `valenced-plugins-bug-hunt` and `valenced-plugins-settings-ui` for routine work.
 - If no skill fits a repeatable task, create a short skill with the steps that worked and pitfalls to avoid. Commit it and follow it.
 - When an internet skill helps a task, install it as a short project skill that fits this repository. Do not paste a large external skill unchanged. Keep only the steps and pitfalls that help this project, and name the source.
 - If new findings make a skill out of date or incomplete, update its file and commit the fix.
