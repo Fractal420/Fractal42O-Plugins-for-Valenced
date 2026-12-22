@@ -647,6 +647,11 @@ private val OTHER_APP_PATH = Regex(
     """/data/(?:user/[0-9]+|data)/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+(?=/files/(?:valenced|pyoncord)/)""",
 )
 
+/** The same path when Android's JSON writer wrote each slash as `\/`. */
+private val OTHER_APP_PATH_ESCAPED = Regex(
+    """\\/data\\/(?:user\\/[0-9]+|data)\\/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+(?=\\/files\\/(?:valenced|pyoncord)\\/)""",
+)
+
 /**
  * Rewrites absolute app data paths under another package folder in JSON and XML files.
  * Theme choices, plugin storage and preferences use paths under the old package folder.
@@ -678,9 +683,15 @@ private fun rewriteDataPaths(
     log: Logger,
 ): PathRemapResult {
     val replacement = Regex.escapeReplacement(targetDataDir)
+    val escapedReplacement = Regex.escapeReplacement(targetDataDir.replace("/", "\\/"))
     val exact = sourcePackage.takeIf { it.isNotEmpty() }?.let {
         Regex(
             """/data/(?:user/[0-9]+|data)/${Regex.escape(it)}(?=[^A-Za-z0-9._-]|$)""",
+        )
+    }
+    val exactEscaped = sourcePackage.takeIf { it.isNotEmpty() }?.let {
+        Regex(
+            """\\/data\\/(?:user\\/[0-9]+|data)\\/${Regex.escape(it)}(?=[^A-Za-z0-9._-]|$)""",
         )
     }
     var changed = 0
@@ -695,7 +706,9 @@ private fun rewriteDataPaths(
             return
         }
         val text = runCatching { file.readText() }.getOrNull() ?: return
-        var updated = if (exact != null) exact.replace(text, replacement) else text
+        var updated = if (exactEscaped != null) exactEscaped.replace(text, escapedReplacement) else text
+        if (exact != null) updated = exact.replace(updated, replacement)
+        updated = OTHER_APP_PATH_ESCAPED.replace(updated, escapedReplacement)
         updated = OTHER_APP_PATH.replace(updated, replacement)
         if (updated == text) return
         if (runCatching { file.writeText(updated) }.isSuccess) changed += 1
