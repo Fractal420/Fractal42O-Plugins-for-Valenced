@@ -1,46 +1,63 @@
 # valenced-plugins-repo-map
 
-Use this skill to find the right file or command fast.
+Find the right file, skill or command fast. Read this first for every task.
+
+## Skill routing
+
+Read only the skills the task needs. Do not read every skill.
+
+| Task | Read |
+|:--|:--|
+| Find files, plugins, commands | this skill |
+| Any edit or code change | `valenced-plugins-fast-change-loop` |
+| Small output or large repo | `valenced-plugins-token-light-work` |
+| Progress updates and final report | `valenced-plugins-work-updates` |
+| Wait for GitHub Actions | `valenced-plugins-ci-wait-check` |
+| Kotlin native code or JS/native bridge | `valenced-plugins-android-native` |
+| Add a plugin | `valenced-plugins-new-plugin` (+ `valenced-plugins-settings-ui` if it has settings) |
+| Change a settings screen | `valenced-plugins-settings-ui` |
+| Release, build, workflow or toolchain | `valenced-plugins-release` |
+| Find bugs or review code | `valenced-plugins-bug-hunt` |
 
 ## Files
 
-- `plugins/<name>/manifest.json`: plugin `id`, `version`, dependencies, `dist.script`, `dist.android.path` (`plugin.jar`) and `dist.android.class`.
-- `plugins/<name>/js/`: TypeScript entry (`index.ts`), settings screen (`settings.tsx`) and native bridge wrappers/types (`native.ts`).
-- `plugins/<name>/src/main/kotlin/`: Kotlin native half for Android plugins.
+- `AGENTS.md`: rules and workflow for every agent. `CLAUDE.md` points to it.
+- `plugins/<name>/manifest.json`: `id`, `version`, dependencies, `dist.script`, `dist.android.path` (`plugin.jar`), `dist.android.class`.
+- `plugins/<name>/js/`: `index.ts` (plugin entry), `settings.tsx` (settings screen), `native.ts` (native wrappers and types).
+- `plugins/<name>/src/main/kotlin/`: Kotlin native code.
 - `plugins/<name>/tsconfig.json`: extends `../../tsconfig.base.json`.
-- `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`: Gradle build for plugin ZIPs. Kotlin 2.4.10, AGP 9.5.3, compileSdk 36, minSdk 24, Java 25, Valenced API 1.0.0.
-- `package.json`: `bun run build:dev`, `bun run lint`, `bun run lint:types`, `bun run generate-index`, `bun run plan-releases`.
-- `tsconfig.base.json`: shared TypeScript settings.
-- `types/`: extra type declarations.
-- `repo.config.json`: repository metadata for Valenced.
-- `.github/workflows/release.yml`: runs on every push to `main`. It plans new manifest versions, builds them, publishes to `pool/` on `gh-pages`, updates `index.json`, and tags changelogs.
-- `.github/workflows/validate.yml`: PR validation. `.github/workflows/publish-index.yml`: index deploy.
-- `.github/scripts/`: release helper shell scripts.
+- `plugins/<name>/build/`: generated output. Do not edit or commit it.
+- `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`: Gradle build and toolchain pins.
+- `package.json`: scripts (`build:dev`, `lint`, `lint:types`, `generate-index`, `plan-releases`).
+- `tsconfig.base.json`, `types/`: shared TypeScript settings and extra types.
+- `repo.config.json`: Valenced repository metadata. It has a long base64 icon; do not read the whole file.
+- `.github/workflows/`: `release.yml` (push to `main`), `validate.yml` (PRs), `publish-index.yml` (pages).
+- `.github/scripts/`: release shell helpers (`checkout-pool.sh`, `plan-releases.sh`, `publish-pool.sh`, `tag-releases.sh`, `regenerate-index.sh`).
 - `README.md`: plugin tables. Add new plugins under **Original**.
-- `AGENTS.md`: repo rules and the skill workflow.
-- `docs/skills/`: shared project skills for every agent.
+- `docs/skills/`: shared project skills. Read one only when needed.
 
 ## Plugins
 
-- `plugins/app-backup`: App Backup (`fractal420.app-backup`). Saves the app data folder to a ZIP and restores it at the next app start. Kotlin does the ZIP and restore work; JS drives the settings screen. The staged restore is `<dataDir>/.app-backup-staging`. Restore runs at native plugin start before the app opens data, re-wraps Discord's Android Keystore data key for the target app, and maps package-named preferences. Cache, `code_cache`, `lib` and staging folders are left out.
-- `plugins/free-app-icons`: Free App Icons (`fractal420.free-app-icons`). Saves a picked image as a square PNG and pins or updates a home screen shortcut. Kotlin does the image crop and shortcut work.
+- `plugins/app-backup` (`fractal420.app-backup`): App Backup. Saves app data to a ZIP and restores it on the next start. Kotlin does ZIP and restore; JS is the settings screen. Staging is `<dataDir>/.app-backup-staging`. Restore runs at native `start`, re-wraps Discord's Android Keystore data key and maps package-named preferences. Skips `cache`, `code_cache`, `lib`, staging and old restore folders.
+- `plugins/free-app-icons` (`fractal420.free-app-icons`): Free App Icons. Clears Nitro flags on Discord alternate app icons with JS patchers; Kotlin saves a square PNG and pins or updates a home screen shortcut. JS is the settings screen.
+
+## Commands
+
+Run from the repo root. Use `bun install` only when `node_modules` is missing.
+
+- Lint and format check: `bun run lint`
+- Type check: `bun run lint:types`
+- Format changed files: `./node_modules/.bin/biome check --write <files>`
+- Dev build (only when build tool or deps changed): `bun run build:dev`
+- Plan releases locally: `bun run plan-releases`
+
+Do not run `./gradlew packageAllPlugins` on Termux. CI builds plugin ZIPs.
 
 ## Valenced API
 
 - Docs: `https://valenced.app/docs`. Native bridge: `https://valenced.app/docs/plugin-development/api-reference/native`.
 - Source: `https://github.com/Valenced/valenced`.
-- Native plugin start runs at app boot, before the app opens its data. `scope.appInfo.dataDir` is already available there. `withAppContext` and `withAppActivity` wait for the app objects when they are not ready yet.
-- `registerNativeMethod` is for quick calls. `registerNativeAsyncMethod` is for suspending disk or network work.
-- `reloadApp()` from `@valenced/modules/native/app` restarts the app through `valenced.app.reload`.
-
-## Commands
-
-Run from the repo root.
-
-- Install: `bun install`
-- Lint: `bun run lint`
-- Types: `bun run lint:types`
-- Dev build: `bun run build:dev`
-- Plan releases: `bun run plan-releases`
-
-Do not run `./gradlew packageAllPlugins` on Termux. CI builds the plugin ZIPs.
+- Native `start` runs at app boot before the app opens data. `scope.appInfo.dataDir` is ready there; `withAppContext` and `withAppActivity` wait for app objects.
+- `registerNativeMethod` for quick calls; `registerNativeAsyncMethod` for suspending disk or network work. JS calls them with `callNativeMethod`.
+- `reloadApp()` from `@valenced/modules/native/app` restarts the app.
+- Read the docs or source before relying on an API detail not shown here.

@@ -39,6 +39,8 @@ Plugins originally developed by other authors and adapted for Valenced.
 
 ## Development
 
+Using an AI agent? Read [`AGENTS.md`](AGENTS.md) and the skills in [`docs/skills/`](docs/skills).
+
 Requirements: Node 22.18+ (or Bun / Deno 2), JDK 25, and a GitHub token with `read:packages` access for the Valenced API.
 
 ```bash

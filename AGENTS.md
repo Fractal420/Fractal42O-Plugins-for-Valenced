@@ -1,65 +1,94 @@
 # Agent Instructions
 
-Work only in this repository: `Fractal420/Fractal42O-Plugins-for-Valenced`.
+Repository: `Fractal420/Fractal42O-Plugins-for-Valenced` (Valenced plugins by Fractal420).
+
+These instructions are for every AI agent and every new chat. The repo files are the source of truth. Do not rely on chat memory or account-only skills.
 
 ## Start every task
 
-1. Check the file names in `docs/skills/`.
-2. Read `valenced-plugins-repo-map` and only the skill that fits the task. Do not read every skill.
-3. Follow the matching skill.
-4. Before the work starts, search the internet for the best skill for the task. Project skills come first. Install useful ones yourself: adapt each into a short project skill in `docs/skills/` that fits this repository, name the source, save it on the account, and commit it. Do not paste a large external skill unchanged. Do not wait for the user to confirm. Tell the user in the report which skill you installed, its source, what it does and why it helps.
+1. Read this file, then list `docs/skills/`.
+2. Read `valenced-plugins-repo-map`. Then read only the skills that match the task. Do not read every skill.
+3. Run `git status` and `git log -3 --oneline` to see the current state. Keep existing changes and work with them.
+4. Do the task following the skills. Finish with one commit and push to `main`.
+5. Routine tasks covered by a project skill need no web search. For a new API detail, read the Valenced docs or source. For a repeatable task with no good skill, or a useful external skill, search the web, adapt it into a short project skill in `docs/skills/`, name the source and why it helps, save it on the account (Freebuff only), and commit it. Do not paste a large external skill unchanged. Do not ask first.
 
-## Skills
+## Skill routing
 
-- Keep shared project skills in `docs/skills/<name>.md`. Every agent uses these repo files. Do not depend on account-only skills for project work.
-- Start every skill name with `valenced-plugins-` so the skill shows which project it belongs to.
-- Use `valenced-plugins-repo-map`, `valenced-plugins-fast-change-loop`, `valenced-plugins-token-light-work`, `valenced-plugins-work-updates`, `valenced-plugins-ci-wait-check`, `valenced-plugins-android-native`, `valenced-plugins-new-plugin`, `valenced-plugins-release`, `valenced-plugins-bug-hunt` and `valenced-plugins-settings-ui` for routine work.
-- If no skill fits a repeatable task, create a short skill with the steps that worked and pitfalls to avoid. Commit it and follow it.
-- When an internet skill helps a task, install it as a short project skill that fits this repository. Do not paste a large external skill unchanged. Keep only the steps and pitfalls that help this project, and name the source.
-- If new findings make a skill out of date or incomplete, update its file and commit the fix.
-- If a feature or tool is removed and a skill is no longer needed, delete its file and commit the deletion. Do not keep unused skills.
-- Freebuff only: when adding or changing a project skill, save the same name and content on the account with `cloud_manage_skills`. When deleting a skill, delete its account skill too. After any skill change, check that every active `docs/skills/` skill exists on the account with the same name and content, and that no removed skill remains. Other agents keep using the repo files and do not update account skills.
+| Task | Read |
+|:--|:--|
+| Find files, plugins, commands; choose skills | `valenced-plugins-repo-map` |
+| Any edit or code change | `valenced-plugins-fast-change-loop` |
+| Small output, large repo, token limits | `valenced-plugins-token-light-work` |
+| Progress updates and final report | `valenced-plugins-work-updates` |
+| Wait for GitHub Actions | `valenced-plugins-ci-wait-check` |
+| Kotlin native code or JS/native bridge | `valenced-plugins-android-native` |
+| Add a plugin | `valenced-plugins-new-plugin` (+ `valenced-plugins-settings-ui` if it has settings) |
+| Change a settings screen | `valenced-plugins-settings-ui` |
+| Release, build, workflow, toolchain | `valenced-plugins-release` |
+| Find bugs or review code | `valenced-plugins-bug-hunt` |
 
-## Git
+## Hard rules
 
-- Work directly on the `main` branch. Do not create a separate agent branch.
-- Always commit and push changes to `main`.
-- Commit and push as Freebuff, not as Fractal420. Use the author name `Freebuff` and the email `noreply@freebuff.com`.
-- Do not change the Git user to Fractal420 for commits in this repository.
-- Plan all edits for one request and make them in one batch. Commit and push once per request when possible.
-- Do not repeat a check or build that already passed unless code changed.
+- Work only in this repository.
+- Work on `main`. Commit and push every request to `main`. Do not leave work only on a chat branch. Do not open a PR unless the user asks.
+- If a push is rejected, fetch and merge or rebase. Resolve conflicts without dropping user changes. Never force-push.
+- Commit as Freebuff, not Fractal420. Use per-command flags, not a global Git config change:
+  `git -c user.name="Freebuff" -c user.email="noreply@freebuff.com" commit -m "Short message"`
+- Freebuff: push with `cloud_git` (`operation: push`, `branch: main`). Other agents: `git push origin main`, or `git push origin HEAD:main` when on a chat branch.
+- Batch all edits for one request. Use one commit and push when possible. Do not repeat a check that already passed unless code changed.
+- Raise the plugin `version` in `manifest.json` for every plugin code change. Never change a published plugin `id`. Add new plugins to the README **Original** table.
+- Never put tokens, keys or secrets in files, commands, commits or replies. Never ask the user to paste a token.
+- Do not run `./gradlew packageAllPlugins` on Termux. GitHub Actions builds plugin ZIPs.
+- Docs, skills, `README.md` or `AGENTS.md` only: run no build or lint.
+- Answer in the user's language with short, plain sentences. Follow `valenced-plugins-work-updates`.
+- Report only what you saw. A build or lint pass is not a device test. Say what was not tested.
 
-## Plugins
+## Skills maintenance
 
-- Each plugin lives in `plugins/<name>/` with a `manifest.json`.
-- JS/TS plugins put their entry at `plugins/<name>/js/index.ts` and have a `tsconfig.json` that extends `../../tsconfig.base.json`.
-- The manifest `id` uses the `fractal420.` prefix, and `author` is `Fractal420 (https://github.com/Fractal420 "GitHub")`.
-- When you add a plugin, add it to the README table under **Original**.
-- When you change a plugin, raise its `version` in `manifest.json` (for example `1.0.0` to `1.0.1`). The release workflow only publishes a version that is not in the pool yet. A code change with the same version publishes nothing.
-- Do not change a plugin `id` after it is published. Valenced uses the `id` to track installs and updates.
-- Read the Valenced docs at `https://valenced.app/docs` before relying on an API detail. The Valenced source is at `https://github.com/Valenced/valenced`.
+- Shared project skills live in `docs/skills/<name>.md`. Every agent uses these files. Account skills are only a mirror for Freebuff.
+- All skill names start with `valenced-plugins-`.
+- If no skill fits a repeatable task, create a short skill with the steps and pitfalls that worked. Commit it.
+- If a skill is wrong or incomplete, update the file and commit the fix. If a skill is no longer needed, delete its file and commit the deletion. Do not keep unused skills.
+- Freebuff only: after adding, changing or deleting a skill, save the same name and content with `cloud_manage_skills` (or delete the account skill). Then check that every active `docs/skills/` skill exists on the account with the same content, and no removed skill remains. Other agents use the repo files only.
+- The account tool allows 5 skill changes per run. If the limit blocks a sync, keep going with the repo work and list the unsynced skills in the report. Sync them first in the next turn.
 
-## Native plugins
+## Project map
 
-- Kotlin code lives in `plugins/<name>/src/main/kotlin/`. The manifest `dist.android.path` is `plugin.jar` and `dist.android.class` must match the class name (for example `fractal420.valenced.appbackup.AppBackup`).
-- Native `start` runs at app boot before the app opens its data. Use `scope.appInfo.dataDir` for early file work. `withAppContext` and `withAppActivity` wait for the app context or activity.
-- Call `reloadApp()` from `@valenced/modules/native/app` to restart the app after a staged change. The new process runs native `start` again.
-- File pickers use `Activity.onActivityResult` with your request code: `ACTION_CREATE_DOCUMENT` to save and `ACTION_OPEN_DOCUMENT` to open.
-- App Backup restore: staging is `<dataDir>/.app-backup-staging`. Restore swaps top-level data folders from the ZIP, skips `cache`, `code_cache`, `lib` and staging folders, re-wraps Discord's Android Keystore data key (`shared_prefs/wasm_secure_key.xml`, alias `wasm_storage`, AES-GCM with a 12-byte IV prefix) for the target app, and copies package-named preferences (`shared_prefs/<package>_preferences.xml`) to the target package name.
+| Plugin | ID | Code |
+|:--|:--|:--|
+| App Backup (`plugins/app-backup`) | `fractal420.app-backup` | Kotlin ZIP save and boot-time restore; TS settings screen. |
+| Free App Icons (`plugins/free-app-icons`) | `fractal420.free-app-icons` | JS patch for alternate icons; Kotlin PNG crop and home screen shortcut; TS settings screen. |
 
-## Build and release
+- Key files: `plugins/<name>/manifest.json`, `plugins/<name>/js/` (`index.ts`, `settings.tsx`, `native.ts`), `plugins/<name>/src/main/kotlin/`, `plugins/<name>/tsconfig.json`.
+- Root files: `README.md`, `package.json`, `tsconfig.base.json`, `repo.config.json`, `build.gradle.kts`, `settings.gradle.kts`, `gradle/libs.versions.toml`, `.npmrc`.
+- Workflows: `.github/workflows/release.yml` (push to `main`), `validate.yml` (PRs), `publish-index.yml`; helpers in `.github/scripts/`.
+- Valenced docs: `https://valenced.app/docs`. Native bridge: `https://valenced.app/docs/plugin-development/api-reference/native`. Source: `https://github.com/Valenced/valenced`.
+- Repository URL for Valenced: `https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/`.
+- Toolchain pins: AGP `9.5.3`, Kotlin `2.4.10`, Valenced API `1.0.0`, compileSdk 36, minSdk 24, Java 25. See `gradle/libs.versions.toml`.
+- Local checks: `bun run lint` and `bun run lint:types`. Use `bun install` only when `node_modules` is missing. Use `bun run build:dev` when the build tool changed.
 
-- GitHub Actions builds and publishes. Do not run `./gradlew packageAllPlugins` on Termux; the Valenced build tool needs `@swc/core`, which has no Android build.
-- Every push to `main` runs the **Release plugins** workflow. It builds new plugin versions, puts the ZIPs in `pool/` on the `gh-pages` branch, and updates `index.json`.
-- A push with no new plugin manifest version skips the build steps. The workflow still runs; do not wait for a build after docs, skill or AGENTS-only pushes.
-- The repository URL for Valenced is `https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/`.
-- To test a change, push to `main`, then refresh the repository in Valenced and update the plugin.
-- The release workflow needs the `READ_PACKAGES_TOKEN` secret (classic token with `read:packages`). JS-only plugins build without it; plugins with Kotlin native code need it to download `app.valenced:api`. The validate workflow needs the `ACKNOWLEDGE_PR_SECURITY_WARNING` variable set to `true`.
-- After a build, check the workflow log for warnings. Follow `valenced-plugins-ci-wait-check`.
-- Local checks: `bun run lint` and `bun run lint:types` cover JS/TS. Run `bun run build:dev` when the build tool itself changed.
+## Release facts
 
-## npm on Termux
+- Every push to `main` runs **Release plugins**. It plans releases from `plugins/*/manifest.json` versions, builds versions that are not in `pool/` on `gh-pages`, updates `index.json`, and tags changelogs.
+- A push with no new plugin version skips the build steps. Do not wait for a build after docs, skill or `AGENTS.md`-only pushes.
+- Release workflow needs secret `READ_PACKAGES_TOKEN` (`read:packages`) for Kotlin plugins. Validate needs variable `ACKNOWLEDGE_PR_SECURITY_WARNING=true`.
+- To test: push to `main`, refresh the repository in Valenced, update the plugin, then use the feature.
+- Details and CI rules: `valenced-plugins-release` and `valenced-plugins-ci-wait-check`.
 
-- `.npmrc` has `allow-git=root` so npm 12 can fetch the Valenced git dependencies.
-- Do not add `legacy-peer-deps=true`. It breaks the nested install of `@valenced/plugin-cli`.
-- `react-native` in `package.json` must match the peer version that `@valenced/types` wants.
+## Native plugin facts
+
+- Native `start` runs at app boot before the app opens data. Use `scope.appInfo.dataDir` for early file work. `withAppContext` and `withAppActivity` wait for app objects.
+- Quick calls: `registerNativeMethod`; suspending disk or network work: `registerNativeAsyncMethod`. JS calls `callNativeMethod`.
+- `reloadApp()` from `@valenced/modules/native/app` restarts the process, so native `start` runs again.
+- File pickers hook `Activity.onActivityResult` and match the request code (`ACTION_CREATE_DOCUMENT` save, `ACTION_OPEN_DOCUMENT` open).
+- App Backup restore details and the Discord Keystore migration are in `valenced-plugins-android-native`.
+
+## Done
+
+End with a short report:
+
+1. What changed.
+2. Local checks run and result, or "no checks, docs only".
+3. Commit SHA and push to `main`; CI run ID and result, or "build skipped" for docs-only pushes. Include build warnings if any.
+4. What the user must test in Valenced, and what was not tested on a phone.
+5. Any skill added or updated, with its source and purpose.
