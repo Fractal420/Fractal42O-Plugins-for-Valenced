@@ -8,6 +8,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -32,6 +34,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -115,14 +118,26 @@ val appBackup = plugin {
             if (uri == null) {
                 null
             } else {
-                val stats = context.contentResolver.openOutputStream(uri)?.use { output ->
-                    writeBackup(context, output)
-                } ?: error("Could not open the backup file for writing")
-                mapOf(
-                    "fileName" to displayName(context, uri, suggested),
-                    "files" to stats.files,
-                    "bytes" to stats.bytes.toDouble(),
-                )
+                try {
+                    val stats = context.contentResolver.openOutputStream(uri)?.use { output ->
+                        writeBackup(context, output)
+                    } ?: error("Could not open the backup file for writing")
+                    if (verifySavedZip(context, uri) == false) {
+                        error(
+                            "The backup file is not complete. The storage may be full " +
+                                "or the file provider stopped the write.",
+                        )
+                    }
+                    mapOf(
+                        "fileName" to displayName(context, uri, suggested),
+                        "files" to stats.files,
+                        "bytes" to stats.bytes.toDouble(),
+                    )
+                } catch (e: Throwable) {
+                    // Do not leave a broken file in shared storage.
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    throw e
+                }
             }
         }
 
@@ -153,7 +168,15 @@ val appBackup = plugin {
                             source.copyTo(target, BUFFER_SIZE)
                         }
                     }
-                    val info = readBackupInfo(zipFile)
+                    val info = try {
+                        readBackupInfo(zipFile)
+                    } catch (e: ZipException) {
+                        log.w("Picked backup is not a valid ZIP", e)
+                        error(
+                            "This backup file is damaged or empty (${zipFile.length()} bytes). " +
+                                "Make a new backup and try again.",
+                        )
+                    }
                     val meta = JSONObject().apply {
                         put("fileName", displayName(context, uri, "valenced-backup.zip"))
                         put("createdAt", info.optLong("createdAt", 0L))
@@ -324,6 +347,39 @@ private fun readTextLimited(input: InputStream, limit: Int): String {
     }
     return String(out.toByteArray(), Charsets.UTF_8)
 }
+
+/**
+ * Checks that a written document ends with a ZIP end-of-central-directory record.
+ * Returns null when the provider cannot give the file size or does not support seek.
+ */
+private fun verifySavedZip(context: Context, uri: Uri): Boolean? = runCatching {
+    val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+        ?: return@runCatching null
+    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+        val size = descriptor.statSize
+        if (size < 0) return@runCatching null
+        if (size < 22) return@runCatching false
+        val tailLength = minOf(size, 65_557L).toInt()
+        val tail = ByteArray(tailLength)
+        input.channel.position(size - tailLength)
+        var read = 0
+        while (read < tailLength) {
+            val count = input.read(tail, read, tailLength - read)
+            if (count < 0) break
+            read += count
+        }
+        for (i in read - 22 downTo 0) {
+            if (tail[i] == 0x50.toByte() &&
+                tail[i + 1] == 0x4b.toByte() &&
+                tail[i + 2] == 0x05.toByte() &&
+                tail[i + 3] == 0x06.toByte()
+            ) {
+                return@runCatching true
+            }
+        }
+        false
+    }
+}.getOrNull()
 
 private fun readBackupInfo(zipFile: File): JSONObject {
     ZipFile(zipFile).use { zip ->
