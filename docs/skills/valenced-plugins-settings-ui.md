@@ -22,7 +22,8 @@ Use this skill when adding or changing a plugin settings screen. Source: App Bac
 4. For image picking, reuse Discord's bundled image crop picker through `TurboModuleRegistry.get('RNCImageCropPicker')`. Handle the cancel error code `E_PICKER_CANCELLED` as a normal return. Native `Image` URIs need a `file://` prefix when the stored path has none.
 5. Restart: explain that the app must restart, then call `reloadApp`. Never hide a pending state.
 6. Call native methods only through `js/native.ts` wrappers. If the app context is not ready, show the native error in a toast.
-7. Run `bun run lint` and `bun run lint:types`. If native methods changed, follow `valenced-plugins-android-native`.
+7. Error details: keep the full error text in state (`lastError`) and show a result error from native status as well. Add an `Error details` table row with a `Copy error` action that calls a native clipboard method (`ClipboardManager.setPrimaryClip` on the main thread), then shows a success toast. Toast text can cut off long errors; the settings section must show the full text.
+8. Run `bun run lint` and `bun run lint:types`. If native methods changed, follow `valenced-plugins-android-native`.
 
 ## Pitfalls
 

@@ -4,7 +4,7 @@
 	"name": "App Backup",
 	"description": "Save the app data folder to a ZIP file and load it on another install of Valenced. Use Settings → App Backup to save or restore.",
 	"author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"dependencies": {
 		"valenced.api": { "version": ">=1 <2" },
 		"discord": { "version": "*" }

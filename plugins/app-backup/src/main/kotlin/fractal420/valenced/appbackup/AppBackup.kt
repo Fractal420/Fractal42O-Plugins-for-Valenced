@@ -3,6 +3,8 @@
 package fractal420.valenced.appbackup
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -38,6 +40,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val INFO_ENTRY = "backup-info.json"
@@ -181,6 +185,20 @@ val appBackup = plugin {
         registerNativeAsyncMethod("fractal420.app-backup.getStatus") {
             val context = appContext.get() ?: error("App context is not ready yet")
             statusMap(context)
+        }
+
+        // Copies text to the Android clipboard so the user can share an error.
+        registerNativeAsyncMethod("fractal420.app-backup.copyText") { args ->
+            val text = args.firstOrNull() as? String ?: error("Missing text to copy")
+            val context = appContext.get() ?: error("App context is not ready yet")
+            withContext(Dispatchers.Main) {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    ?: error("Clipboard is not available")
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("App Backup", text.take(200_000)),
+                )
+            }
+            true
         }
     }
 }

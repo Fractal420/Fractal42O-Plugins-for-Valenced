@@ -4,7 +4,13 @@ import { Design } from '@valenced/discord/design'
 import { reloadApp } from '@valenced/modules/native/app'
 import { useCallback, useEffect, useState } from 'react'
 import { ScrollView } from 'react-native'
-import { cancelRestore, getStatus, prepareRestore, saveBackup } from './native'
+import {
+	cancelRestore,
+	copyText,
+	getStatus,
+	prepareRestore,
+	saveBackup,
+} from './native'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 import type { ComponentProps } from 'react'
 import type { RestoreInfo, RestoreResult } from './native'
@@ -13,9 +19,13 @@ const { Button, Stack, TableRow, TableRowGroup, Text } = Design
 
 type Props = ComponentProps<PluginSettingsComponent>
 
+function errorMessage(e: unknown) {
+	return e instanceof Error ? e.message : String(e)
+}
+
 function showErrorToast(e: unknown) {
 	ToastActionCreators.open('APP_BACKUP_ERROR', {
-		text: e instanceof Error ? e.message : String(e),
+		text: errorMessage(e),
 		variant: 'critical',
 	})
 }
@@ -36,14 +46,19 @@ export default function SettingsComponent(_props: Props) {
 	const [busy, setBusy] = useState(false)
 	const [pending, setPending] = useState<RestoreInfo | null>(null)
 	const [result, setResult] = useState<RestoreResult | null>(null)
+	const [lastError, setLastError] = useState<string | null>(null)
 
 	const refresh = useCallback(() => {
 		getStatus()
 			.then(status => {
 				setPending(status.hasPending ? status.pending : null)
 				setResult(status.hasResult ? status.result : null)
+				setLastError(null)
 			})
-			.catch(showErrorToast)
+			.catch(e => {
+				setLastError(errorMessage(e))
+				showErrorToast(e)
+			})
 	}, [])
 
 	useEffect(() => {
@@ -53,7 +68,11 @@ export default function SettingsComponent(_props: Props) {
 	const run = (task: () => Promise<void>) => {
 		setBusy(true)
 		task()
-			.catch(showErrorToast)
+			.then(() => setLastError(null))
+			.catch(e => {
+				setLastError(errorMessage(e))
+				showErrorToast(e)
+			})
 			.finally(() => setBusy(false))
 	}
 
@@ -78,6 +97,23 @@ export default function SettingsComponent(_props: Props) {
 			await cancelRestore()
 			setPending(null)
 		})
+
+	const restoreError =
+		result && !result.ok ? result.error || 'Could not restore the backup' : null
+	const errorToCopy =
+		lastError ?? (restoreError ? `Restore failed: ${restoreError}` : null)
+
+	const copyError = () => {
+		if (!errorToCopy) return
+		copyText(errorToCopy)
+			.then(() => {
+				ToastActionCreators.open('APP_BACKUP_COPIED', {
+					text: 'Error copied to the clipboard.',
+					variant: 'success',
+				})
+			})
+			.catch(showErrorToast)
+	}
 
 	return (
 		<ScrollView>
@@ -133,6 +169,22 @@ export default function SettingsComponent(_props: Props) {
 							}
 						/>
 					</TableRowGroup>
+				) : null}
+				{errorToCopy ? (
+					<>
+						<TableRowGroup title="Error details">
+							<TableRow
+								label="Copy error"
+								subLabel="Copy the full error text to share it"
+								arrow
+								disabled={busy}
+								onPress={copyError}
+							/>
+						</TableRowGroup>
+						<Text variant="body-sm/medium" color="text-muted">
+							{errorToCopy}
+						</Text>
+					</>
 				) : null}
 				<Stack spacing={8}>
 					<Text variant="body-sm/medium" color="text-muted">

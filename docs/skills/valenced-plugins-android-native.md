@@ -48,6 +48,7 @@ Use this skill for a plugin's Kotlin native code or JS/native bridge. Source: Ap
 ## Restart
 
 - `reloadApp()` from `@valenced/modules/native/app` restarts the app from JS. The new process runs native `start` again, so a staged restore applies.
+- To copy text such as an error, register an async method that uses `context.getSystemService(ClipboardManager::class.java)` and `setPrimaryClip(ClipData.newPlainText(...))` inside `withContext(Dispatchers.Main)`. Limit the text length.
 
 ## App Backup invariants
 

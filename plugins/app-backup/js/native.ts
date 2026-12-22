@@ -50,11 +50,17 @@ export function getStatus(): Promise<BackupStatus> {
 	return callNativeMethod('fractal420.app-backup.getStatus', [])
 }
 
+/** Copies text to the clipboard. */
+export function copyText(text: string): Promise<boolean> {
+	return callNativeMethod('fractal420.app-backup.copyText', [text])
+}
+
 declare module '@valenced/modules/native' {
 	interface NativeMethods {
 		'fractal420.app-backup.save': [[], SaveResult | null]
 		'fractal420.app-backup.prepareRestore': [[], RestoreInfo | null]
 		'fractal420.app-backup.cancelRestore': [[], boolean]
 		'fractal420.app-backup.getStatus': [[], BackupStatus]
+		'fractal420.app-backup.copyText': [[text: string], boolean]
 	}
 }
