@@ -56,7 +56,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 
 | Plugin | ID | Code |
 |:--|:--|:--|
-| App Backup (`plugins/app-backup`) | `fractal420.app-backup` | Kotlin ZIP save and boot-time restore; TS settings screen. |
+| App Backup (`plugins/app-backup`, `1.0.5`) | `fractal420.app-backup` | Kotlin ZIP save and boot-time restore (process stops after restore; old paths remapped); TS settings screen with error copy. |
 | Free App Icons (`plugins/free-app-icons`) | `fractal420.free-app-icons` | JS patch for alternate icons; Kotlin PNG crop and home screen shortcut; TS settings screen. |
 
 - Agent pointer files: `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`. They send other agents to this file.
@@ -82,7 +82,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 - Quick calls: `registerNativeMethod`; suspending disk or network work: `registerNativeAsyncMethod`. JS calls `callNativeMethod`.
 - `reloadApp()` from `@valenced/modules/native/app` restarts the process, so native `start` runs again.
 - File pickers hook `Activity.onActivityResult` and match the request code (`ACTION_CREATE_DOCUMENT` save, `ACTION_OPEN_DOCUMENT` open).
-- App Backup restore details and the Discord Keystore migration are in `valenced-plugins-android-native`.
+- App Backup restore details, boot-order kill, old path remap and the Discord Keystore migration are in `valenced-plugins-android-native`. A good restore closes the app on purpose; the user opens it again. Pending phone check: confirm enabled plugins, themes, icons and plugin settings match the source app after the second open.
 
 ## Done
 

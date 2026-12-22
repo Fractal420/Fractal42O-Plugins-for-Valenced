@@ -38,7 +38,7 @@ Read only the skills the task needs. Do not read every skill.
 
 ## Plugins
 
-- `plugins/app-backup` (`fractal420.app-backup`): App Backup. Saves app data to a ZIP and restores it on the next start. Kotlin does ZIP and restore; JS is the settings screen. Staging is `<dataDir>/.app-backup-staging`. Restore runs at native `start`, re-wraps Discord's Android Keystore data key and maps package-named preferences. Skips `cache`, `code_cache`, `lib`, staging and old restore folders.
+- `plugins/app-backup` (`fractal420.app-backup`, version `1.0.5`): App Backup. Saves app data to a ZIP and restores it on the next start. Kotlin does ZIP, restore, save verification and clipboard; JS is the settings screen with the error copy row. Staging is `<dataDir>/.app-backup-staging`. Restore runs at native `start`, re-wraps Discord's Android Keystore data key, maps package-named preferences and rewrites old data paths in JSON/XML. After a good restore it kills the process, so the user opens the app again. Skips `cache`, `code_cache`, `lib`, staging and old restore folders. Details: `valenced-plugins-android-native`.
 - `plugins/free-app-icons` (`fractal420.free-app-icons`): Free App Icons. Clears Nitro flags on Discord alternate app icons with JS patchers; Kotlin saves a square PNG and pins or updates a home screen shortcut. JS is the settings screen.
 
 ## Commands
