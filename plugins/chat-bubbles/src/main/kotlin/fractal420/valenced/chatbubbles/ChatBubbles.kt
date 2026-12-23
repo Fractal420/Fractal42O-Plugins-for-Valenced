@@ -23,6 +23,7 @@ import android.text.Spanned
 import android.text.format.DateFormat
 import android.text.style.ClickableSpan
 import android.text.style.LeadingMarginSpan
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -112,7 +113,6 @@ private const val AVATAR_FALLBACK_DP = 40f
 private const val AVATAR_MARGIN_FALLBACK_DP = 12f
 private const val HEADER_MARGIN_FALLBACK_DP = 64f
 private const val BUBBLE_LEFT_MIN_DP = 8f
-private const val REPLY_GAP_DP = 8f
 private const val TAIL_W_DP = 5f
 private const val TAIL_H_DP = 13f
 private const val JOINED_DP = 7f
@@ -230,6 +230,8 @@ private class SavedReplyLayout(
     val leadingChildren: List<SavedChild>,
     val textPadding: IntArray?,
     val textDirection: Int?,
+    val textGravity: Int?,
+    val textAlignment: Int?,
 ) {
     var reversed = false
     var removedFrom: Spannable? = null
@@ -693,30 +695,57 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         for (child in saved.previewChildren) {
             val view = child.view
             if (view.parent !== group || view.visibility != View.VISIBLE) continue
+            if (view.id == textId) continue
             val tx = (preview.width - view.left - view.right).toFloat()
             if (view.translationX != tx) view.translationX = tx
-            val scale = if (view.id == leadingId || view.id == textId) 1f else -1f
+            val scale = if (view.id == leadingId) 1f else -1f
             if (view.scaleX != scale) view.scaleX = scale
         }
         for (child in saved.leadingChildren) {
             if (child.view.scaleX != 1f) child.view.scaleX = 1f
         }
         val text = replyTextView(row, preview) ?: return
-        if (text.textDirection != View.TEXT_DIRECTION_LTR) {
-            text.textDirection = View.TEXT_DIRECTION_LTR
+        if (text.scaleX != 1f) text.scaleX = 1f
+        val leading = saved.leading
+        if (leading != null) {
+            val gap = (text.left - leading.right).coerceAtLeast(0)
+            val targetRight = preview.width - leading.right - gap
+            val tx = (targetRight - text.right).toFloat()
+            if (text.translationX != tx) text.translationX = tx
         }
-        val leading = saved.leading ?: return
-        val padding = saved.textPadding ?: return
-        val width = if (leading.width > 0) leading.width else leading.measuredWidth
-        if (width <= 0) return
-        val density = preview.resources.displayMetrics.density
-        val gap = (REPLY_GAP_DP * density + 0.5f).toInt()
-        val wantRight = padding[2] + width + gap
-        if (text.paddingLeft != padding[0] || text.paddingTop != padding[1] ||
-            text.paddingRight != wantRight || text.paddingBottom != padding[3]
-        ) {
-            text.setPadding(padding[0], padding[1], wantRight, padding[3])
-            text.requestLayout()
+        val padding = saved.textPadding
+        if (padding != null) {
+            val left = padding[2]
+            val top = padding[1]
+            val right = padding[0]
+            val bottom = padding[3]
+            if (text.paddingLeft != left || text.paddingTop != top ||
+                text.paddingRight != right || text.paddingBottom != bottom
+            ) {
+                text.setPadding(left, top, right, bottom)
+                text.requestLayout()
+            }
+        }
+        val gravity = saved.textGravity
+        if (gravity != null) {
+            val horizontal = Gravity.getAbsoluteGravity(gravity, View.LAYOUT_DIRECTION_LTR) and
+                Gravity.HORIZONTAL_GRAVITY_MASK
+            val wantHorizontal = when (horizontal) {
+                Gravity.LEFT -> Gravity.END
+                Gravity.RIGHT -> Gravity.START
+                else -> gravity and Gravity.HORIZONTAL_GRAVITY_MASK
+            }
+            val want = (gravity and Gravity.HORIZONTAL_GRAVITY_MASK.inv()) or wantHorizontal
+            if (text.gravity != want) text.gravity = want
+        }
+        val alignment = saved.textAlignment
+        val wantAlignment = when (alignment) {
+            View.TEXT_ALIGNMENT_VIEW_START -> View.TEXT_ALIGNMENT_VIEW_END
+            View.TEXT_ALIGNMENT_VIEW_END -> View.TEXT_ALIGNMENT_VIEW_START
+            else -> alignment
+        }
+        if (wantAlignment != null && text.textAlignment != wantAlignment) {
+            text.textAlignment = wantAlignment
         }
     }
 
@@ -747,6 +776,10 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
         val direction = saved.textDirection
         if (direction != null && text.textDirection != direction) text.textDirection = direction
+        val gravity = saved.textGravity
+        if (gravity != null && text.gravity != gravity) text.gravity = gravity
+        val alignment = saved.textAlignment
+        if (alignment != null && text.textAlignment != alignment) text.textAlignment = alignment
         val builder = text.text as? Spannable
         if (builder != null && saved.removedFrom === builder) {
             for (item in saved.spans) {
@@ -791,6 +824,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                     intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom)
                 },
                 textDirection = text?.textDirection,
+                textGravity = text?.gravity,
+                textAlignment = text?.textAlignment,
             )
         }
         val head = saved.leading
