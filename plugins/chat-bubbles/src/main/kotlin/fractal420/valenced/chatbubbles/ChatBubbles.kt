@@ -236,6 +236,8 @@ private class SavedReplyLayout(
     var reversed = false
     var removedFrom: Spannable? = null
     var spans: List<SavedMarginSpan> = emptyList()
+    var mirrorSpan: LeadingMarginSpan? = null
+    var mirrorMargin: Int = -1
 }
 
 private class SavedAvatarLayout(
@@ -748,6 +750,32 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             text.textAlignment = wantAlignment
             relayout = true
         }
+        val builder = text.text as? Spannable
+        if (builder != null && builder.length > 0) {
+            val originalMargin = saved.spans.sumOf { item ->
+                runCatching { item.span.getLeadingMargin(true) }.getOrDefault(0)
+            }.coerceAtLeast(0)
+            val leading = saved.leading
+            val geometryMargin = if (leading != null) {
+                (leading.right - text.left).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val margin = if (originalMargin > 0) originalMargin else geometryMargin
+            val existing = saved.mirrorSpan
+            val existingStart = existing?.let { builder.getSpanStart(it) } ?: -1
+            if (margin > 0 && (existing == null || existingStart < 0 || saved.mirrorMargin != margin)) {
+                if (existing != null && existingStart >= 0) {
+                    runCatching { builder.removeSpan(existing) }
+                }
+                val span = LeadingMarginSpan.Standard(margin, 0)
+                val flags = saved.spans.firstOrNull()?.flags ?: Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                runCatching { builder.setSpan(span, 0, builder.length, flags) }
+                saved.mirrorSpan = span
+                saved.mirrorMargin = margin
+                relayout = true
+            }
+        }
         if (relayout) text.requestLayout()
     }
 
@@ -783,10 +811,18 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         val alignment = saved.textAlignment
         if (alignment != null && text.textAlignment != alignment) text.textAlignment = alignment
         val builder = text.text as? Spannable
-        if (builder != null && saved.removedFrom === builder) {
-            for (item in saved.spans) {
-                if (builder.getSpanStart(item.span) < 0) {
-                    runCatching { builder.setSpan(item.span, item.start, item.end, item.flags) }
+        if (builder != null) {
+            val mirror = saved.mirrorSpan
+            if (mirror != null && builder.getSpanStart(mirror) >= 0) {
+                runCatching { builder.removeSpan(mirror) }
+            }
+            saved.mirrorSpan = null
+            saved.mirrorMargin = -1
+            if (saved.removedFrom === builder) {
+                for (item in saved.spans) {
+                    if (builder.getSpanStart(item.span) < 0) {
+                        runCatching { builder.setSpan(item.span, item.start, item.end, item.flags) }
+                    }
                 }
             }
         }
@@ -851,6 +887,10 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                 }
                 saved.spans = spans
                 saved.removedFrom = builder
+                saved.mirrorSpan = null
+                saved.mirrorMargin = -1
+                for (item in spans) runCatching { builder.removeSpan(item.span) }
+                text.requestLayout()
             }
         }
         watchReply(row, preview)
