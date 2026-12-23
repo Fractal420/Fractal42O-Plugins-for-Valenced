@@ -207,6 +207,13 @@ private class SavedHeaderLayout(
     val scales: List<Pair<View, Float>>,
 )
 
+private class SavedReplyLayout(
+    val previewScale: Float,
+    val childScales: List<Pair<View, Float>>,
+    val leadingScales: List<Pair<View, Float>>,
+    val textDirection: Int?,
+)
+
 private class SavedAvatarLayout(
     val parentStart: Boolean,
     val parentLeft: Boolean,
@@ -290,6 +297,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private val avatarSaved = WeakHashMap<View, Pair<ViewOutlineProvider?, Boolean>>()
     private val avatarLayouts = WeakHashMap<View, SavedAvatarLayout>()
     private val headerLayouts = WeakHashMap<View, SavedHeaderLayout>()
+    private val replyLayouts = WeakHashMap<View, SavedReplyLayout>()
     private var staleScheduled = false
     private var tapRow: WeakReference<ViewGroup>? = null
     private var tapDownTime = 0L
@@ -632,16 +640,67 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         avatar.layoutParams = lp
     }
 
+    private fun replyTextView(row: ViewGroup, preview: View): TextView? =
+        preview.findViewById<TextView>(id(row, "reply_text"))
+
+    private fun restoreReplyMirror(row: ViewGroup, preview: View) {
+        val saved = replyLayouts.remove(preview) ?: return
+        if (preview.scaleX != saved.previewScale) preview.scaleX = saved.previewScale
+        for ((child, scale) in saved.childScales) {
+            if (child.scaleX != scale) child.scaleX = scale
+        }
+        for ((child, scale) in saved.leadingScales) {
+            if (child.scaleX != scale) child.scaleX = scale
+        }
+        val direction = saved.textDirection ?: return
+        val text = replyTextView(row, preview) ?: return
+        if (text.textDirection != direction) text.textDirection = direction
+    }
+
     private fun applyReplyMirror(row: ViewGroup, mirrored: Boolean) {
         val preview = row.findViewById<View>(id(row, "reply_preview_view")) ?: return
-        val previewScale = if (mirrored) -1f else 1f
-        if (preview.scaleX != previewScale) preview.scaleX = previewScale
+        if (!mirrored) {
+            restoreReplyMirror(row, preview)
+            return
+        }
         val group = preview as? ViewGroup ?: return
         val splineId = id(row, "reply_spline")
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i) ?: continue
-            val scale = if (mirrored && child.id != splineId) -1f else 1f
+        val leadingId = id(row, "reply_leading_views")
+        val saved = replyLayouts.getOrPut(preview) {
+            val childScales = ArrayList<Pair<View, Float>>()
+            val leadingScales = ArrayList<Pair<View, Float>>()
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i) ?: continue
+                childScales += child to child.scaleX
+                if (child.id == leadingId && child is ViewGroup) {
+                    for (j in 0 until child.childCount) {
+                        val item = child.getChildAt(j) ?: continue
+                        leadingScales += item to item.scaleX
+                    }
+                }
+            }
+            SavedReplyLayout(
+                previewScale = preview.scaleX,
+                childScales = childScales,
+                leadingScales = leadingScales,
+                textDirection = replyTextView(row, preview)?.textDirection,
+            )
+        }
+        if (preview.scaleX != -1f) preview.scaleX = -1f
+        for ((child, original) in saved.childScales) {
+            val scale = when (child.id) {
+                splineId -> original
+                leadingId -> original
+                else -> -1f
+            }
             if (child.scaleX != scale) child.scaleX = scale
+        }
+        for ((child, _) in saved.leadingScales) {
+            if (child.scaleX != -1f) child.scaleX = -1f
+        }
+        val text = replyTextView(row, preview) ?: return
+        if (text.textDirection != View.TEXT_DIRECTION_RTL) {
+            text.textDirection = View.TEXT_DIRECTION_RTL
         }
     }
 
