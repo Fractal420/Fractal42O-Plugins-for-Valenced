@@ -217,10 +217,17 @@ private class SavedMarginSpan(
     val flags: Int,
 )
 
+private class SavedChild(
+    val view: View,
+    val translation: Float,
+    val scale: Float,
+)
+
 private class SavedReplyLayout(
     val leading: View?,
     val order: List<View>,
-    val leadingTranslation: Float,
+    val previewChildren: List<SavedChild>,
+    val leadingChildren: List<SavedChild>,
     val textPadding: IntArray?,
     val textDirection: Int?,
 ) {
@@ -679,17 +686,30 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
 
     private fun updateOwnReply(row: ViewGroup, preview: View) {
         val saved = replyLayouts[preview] ?: return
-        val leading = saved.leading ?: return
         if (preview.width <= 0) return
-        val density = preview.resources.displayMetrics.density
-        val endMargin = (16f * density + 0.5f).toInt()
-        val targetRight = preview.width - endMargin
-        val tx = (targetRight - leading.right).toFloat()
-        if (leading.translationX != tx) leading.translationX = tx
-        val width = if (leading.width > 0) leading.width else leading.measuredWidth
-        val padding = saved.textPadding ?: return
+        val group = preview as? ViewGroup ?: return
+        val leadingId = id(row, "reply_leading_views")
+        val textId = id(row, "reply_text")
+        for (child in saved.previewChildren) {
+            val view = child.view
+            if (view.parent !== group || view.visibility != View.VISIBLE) continue
+            val tx = (preview.width - view.left - view.right).toFloat()
+            if (view.translationX != tx) view.translationX = tx
+            val scale = if (view.id == leadingId || view.id == textId) 1f else -1f
+            if (view.scaleX != scale) view.scaleX = scale
+        }
+        for (child in saved.leadingChildren) {
+            if (child.view.scaleX != 1f) child.view.scaleX = 1f
+        }
         val text = replyTextView(row, preview) ?: return
+        if (text.textDirection != View.TEXT_DIRECTION_LTR) {
+            text.textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val leading = saved.leading ?: return
+        val padding = saved.textPadding ?: return
+        val width = if (leading.width > 0) leading.width else leading.measuredWidth
         if (width <= 0) return
+        val density = preview.resources.displayMetrics.density
         val gap = (REPLY_GAP_DP * density + 0.5f).toInt()
         val wantRight = padding[2] + width + gap
         if (text.paddingLeft != padding[0] || text.paddingTop != padding[1] ||
@@ -703,17 +723,20 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private fun restoreReplyMirror(row: ViewGroup, preview: View) {
         replyWatchers.remove(preview)?.let(preview::removeOnLayoutChangeListener)
         val saved = replyLayouts.remove(preview) ?: return
+        for (child in saved.previewChildren) {
+            val view = child.view
+            if (view.translationX != child.translation) view.translationX = child.translation
+            if (view.scaleX != child.scale) view.scaleX = child.scale
+        }
+        for (child in saved.leadingChildren) {
+            if (child.view.scaleX != child.scale) child.view.scaleX = child.scale
+        }
         val leading = saved.leading
-        if (leading != null) {
-            if (leading.translationX != saved.leadingTranslation) {
-                leading.translationX = saved.leadingTranslation
-            }
-            if (saved.reversed && leading is ViewGroup) {
-                val params = saved.order.map { it.layoutParams }
-                leading.removeAllViews()
-                for (i in saved.order.indices) leading.addView(saved.order[i], params[i])
-                saved.reversed = false
-            }
+        if (leading is ViewGroup && saved.reversed) {
+            val params = saved.order.map { it.layoutParams }
+            leading.removeAllViews()
+            for (i in saved.order.indices) leading.addView(saved.order[i], params[i])
+            saved.reversed = false
         }
         val text = replyTextView(row, preview) ?: return
         val padding = saved.textPadding
@@ -741,17 +764,29 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             restoreReplyMirror(row, preview)
             return
         }
+        val group = preview as? ViewGroup ?: return
         val leading = replyLeadingView(row, preview)
         val text = replyTextView(row, preview)
         val saved = replyLayouts.getOrPut(preview) {
+            val previewChildren = ArrayList<SavedChild>()
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i) ?: continue
+                previewChildren += SavedChild(child, child.translationX, child.scaleX)
+            }
             val order = ArrayList<View>()
+            val leadingChildren = ArrayList<SavedChild>()
             if (leading is ViewGroup) {
-                for (i in 0 until leading.childCount) leading.getChildAt(i)?.let { order += it }
+                for (i in 0 until leading.childCount) {
+                    val item = leading.getChildAt(i) ?: continue
+                    order += item
+                    leadingChildren += SavedChild(item, item.translationX, item.scaleX)
+                }
             }
             SavedReplyLayout(
                 leading = leading,
                 order = order,
-                leadingTranslation = leading?.translationX ?: 0f,
+                previewChildren = previewChildren,
+                leadingChildren = leadingChildren,
                 textPadding = text?.let {
                     intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom)
                 },
