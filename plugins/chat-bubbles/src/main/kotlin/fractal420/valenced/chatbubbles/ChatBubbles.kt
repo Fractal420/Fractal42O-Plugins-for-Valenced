@@ -108,6 +108,7 @@ private const val RIGHT_GAP_DP = 8f
 private const val BUBBLE_AVATAR_GAP_DP = 8f
 private const val AVATAR_FALLBACK_DP = 40f
 private const val AVATAR_MARGIN_FALLBACK_DP = 12f
+private const val HEADER_MARGIN_FALLBACK_DP = 64f
 private const val BUBBLE_LEFT_MIN_DP = 8f
 private const val TAIL_W_DP = 5f
 private const val TAIL_H_DP = 13f
@@ -196,11 +197,15 @@ private class RowState(val accessories: ViewGroup?) {
     var position = GroupPosition.ONLY
     var supplier: Any? = null
     var listener: View.OnLayoutChangeListener? = null
-    /** Header visibility before we hid it for an own bubble. Discord never changes it itself. */
-    var headerSaved: Int? = null
-    /** Own avatar visibility before we forced it visible. */
-    var avatarOriginalVisibility: Int? = null
 }
+
+private class SavedHeaderLayout(
+    val marginStart: Int,
+    val marginEnd: Int,
+    val leftMargin: Int,
+    val rightMargin: Int,
+    val layoutDirection: Int,
+)
 
 private class SavedAvatarLayout(
     val parentStart: Boolean,
@@ -284,6 +289,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private val movedAccessories = WeakHashMap<View, Float>()
     private val avatarSaved = WeakHashMap<View, Pair<ViewOutlineProvider?, Boolean>>()
     private val avatarLayouts = WeakHashMap<View, SavedAvatarLayout>()
+    private val headerLayouts = WeakHashMap<View, SavedHeaderLayout>()
     private var staleScheduled = false
     private var tapRow: WeakReference<ViewGroup>? = null
     private var tapDownTime = 0L
@@ -396,14 +402,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         state.supplier = if (supplierIndex >= 0) param.args.getOrNull(supplierIndex) else null
         state.position = readPosition(state.supplier)
 
-        // Discord does not reset the header, so put back the one we hid for a previous own message.
-        state.headerSaved?.let { saved ->
-            row.findViewById<View>(id(row, "header"))?.visibility = saved
-        }
-        state.headerSaved = null
-        // Discord resets the avatar visibility on each bind.
-        state.avatarOriginalVisibility = null
-
         state.mode = modeFor(state)
         styledCount = rows.values.count { it.mode != Mode.NONE }
         applyRowChrome(row, state)
@@ -511,33 +509,54 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         val header = row.findViewById<View>(id(row, "header"))
         val avatar = row.findViewById<View>(id(row, "author_avatar"))
         if (state.mode == Mode.OWN && !stopping) {
-            if (header != null) {
-                if (state.headerSaved == null) state.headerSaved = header.visibility
-                if (header.visibility != View.GONE) header.visibility = View.GONE
-            }
-            if (avatar != null) {
-                if (avatar.visibility != View.VISIBLE) {
-                    if (state.avatarOriginalVisibility == null) {
-                        state.avatarOriginalVisibility = avatar.visibility
-                    }
-                    avatar.visibility = View.VISIBLE
-                }
-                placeOwnAvatar(avatar, row.resources.displayMetrics.density)
-            }
+            val density = row.resources.displayMetrics.density
+            if (header != null) placeOwnHeader(header, density)
+            if (avatar != null) placeOwnAvatar(avatar, density)
             applyReplyMirror(row, mirrored = true)
         } else {
-            state.headerSaved?.let { saved ->
-                if (header != null) header.visibility = saved
-            }
-            state.headerSaved = null
-            if (avatar != null) {
-                state.avatarOriginalVisibility?.let { saved ->
-                    if (avatar.visibility != saved) avatar.visibility = saved
-                }
-                restoreAvatarLayout(avatar)
-            }
-            state.avatarOriginalVisibility = null
+            if (header != null) restoreHeaderLayout(header)
+            if (avatar != null) restoreAvatarLayout(avatar)
             applyReplyMirror(row, mirrored = false)
+        }
+    }
+
+    private fun placeOwnHeader(header: View, density: Float) {
+        val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val saved = headerLayouts.getOrPut(header) {
+            SavedHeaderLayout(
+                marginStart = lp.marginStart,
+                marginEnd = lp.marginEnd,
+                leftMargin = lp.leftMargin,
+                rightMargin = lp.rightMargin,
+                layoutDirection = header.layoutDirection,
+            )
+        }
+        val start = saved.marginStart.takeIf { it > 0 }
+            ?: saved.leftMargin.takeIf { it > 0 }
+            ?: (HEADER_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
+        val end = saved.marginEnd.takeIf { it > 0 }
+            ?: saved.rightMargin.takeIf { it > 0 }
+            ?: 0
+        lp.marginStart = end
+        lp.leftMargin = end
+        lp.marginEnd = start
+        lp.rightMargin = start
+        header.layoutParams = lp
+        if (header.layoutDirection != View.LAYOUT_DIRECTION_RTL) {
+            header.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+    }
+
+    private fun restoreHeaderLayout(header: View) {
+        val saved = headerLayouts.remove(header) ?: return
+        val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        lp.marginStart = saved.marginStart
+        lp.marginEnd = saved.marginEnd
+        lp.leftMargin = saved.leftMargin
+        lp.rightMargin = saved.rightMargin
+        header.layoutParams = lp
+        if (header.layoutDirection != saved.layoutDirection) {
+            header.layoutDirection = saved.layoutDirection
         }
     }
 
@@ -924,6 +943,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         for (avatar in avatarSaved.keys.toList()) restoreAvatar(avatar)
         for (avatar in avatarLayouts.keys.toList()) restoreAvatarLayout(avatar)
         avatarLayouts.clear()
+        for (header in headerLayouts.keys.toList()) restoreHeaderLayout(header)
+        headerLayouts.clear()
         for ((view, tx) in movedAccessories.entries.toList()) {
             if (view.translationX != tx) view.translationX = tx
         }
