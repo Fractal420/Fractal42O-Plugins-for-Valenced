@@ -124,7 +124,7 @@
       "author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
       "icon": "ChatIcon",
       "channels": {
-        "latest": "1.0.8"
+        "latest": "1.0.9"
       },
       "versions": {
         "1.0.0": {
@@ -235,6 +235,19 @@
           "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.chat-bubbles@1.0.8.zip",
           "sha256": "0dc889f108e75efcb64175cf1b3aaa7bd742138581e2d8d334be9f8172c7d29d",
           "size": 47076,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=358.15"
+            }
+          }
+        },
+        "1.0.9": {
+          "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.chat-bubbles@1.0.9.zip",
+          "sha256": "95f1310c7cb0857b3cf1fff7997218d8ffa7a9a50b70de52fc1f8f5672ab3a41",
+          "size": 47676,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
