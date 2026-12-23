@@ -204,7 +204,7 @@ private class SavedHeaderLayout(
     val marginEnd: Int,
     val leftMargin: Int,
     val rightMargin: Int,
-    val directions: List<Pair<View, Int>>,
+    val scales: List<Pair<View, Float>>,
 )
 
 private class SavedAvatarLayout(
@@ -520,12 +520,36 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
     }
 
-    private fun collectHeaderDirections(view: View, out: MutableList<Pair<View, Int>>) {
-        out += view to view.layoutDirection
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                val child = view.getChildAt(i) ?: continue
-                collectHeaderDirections(child, out)
+    private fun hasBias(lp: Any): Boolean =
+        runCatching { lp.javaClass.getField("horizontalBias") }.isSuccess
+
+    private fun headerContent(header: View): ViewGroup? {
+        val group = header as? ViewGroup ?: return null
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i) as? ViewGroup ?: continue
+            if (child.childCount == 0) continue
+            if ((0 until child.childCount).any { j ->
+                    child.getChildAt(j)?.layoutParams?.let(::hasBias) == true
+                }
+            ) return child
+        }
+        return null
+    }
+
+    private fun collectHeaderScales(header: View, out: MutableList<Pair<View, Float>>) {
+        val group = header as? ViewGroup ?: return
+        val content = headerContent(header)
+        if (content == null) return
+        out += header to header.scaleX
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i) ?: continue
+            if (child === content) {
+                for (j in 0 until content.childCount) {
+                    val item = content.getChildAt(j) ?: continue
+                    out += item to item.scaleX
+                }
+            } else {
+                out += child to child.scaleX
             }
         }
     }
@@ -533,14 +557,14 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private fun placeOwnHeader(header: View, density: Float) {
         val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val saved = headerLayouts.getOrPut(header) {
-            val directions = ArrayList<Pair<View, Int>>()
-            collectHeaderDirections(header, directions)
+            val scales = ArrayList<Pair<View, Float>>()
+            collectHeaderScales(header, scales)
             SavedHeaderLayout(
                 marginStart = lp.marginStart,
                 marginEnd = lp.marginEnd,
                 leftMargin = lp.leftMargin,
                 rightMargin = lp.rightMargin,
-                directions = directions,
+                scales = scales,
             )
         }
         val start = saved.marginStart.takeIf { it > 0 }
@@ -554,10 +578,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         lp.marginEnd = start
         lp.rightMargin = start
         header.layoutParams = lp
-        for ((view, _) in saved.directions) {
-            if (view.layoutDirection != View.LAYOUT_DIRECTION_RTL) {
-                view.layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
+        for ((view, _) in saved.scales) {
+            if (view.scaleX != -1f) view.scaleX = -1f
         }
         header.requestLayout()
     }
@@ -570,10 +592,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         lp.leftMargin = saved.leftMargin
         lp.rightMargin = saved.rightMargin
         header.layoutParams = lp
-        for ((view, direction) in saved.directions) {
-            if (view.layoutDirection != direction) {
-                view.layoutDirection = direction
-            }
+        for ((view, scale) in saved.scales) {
+            if (view.scaleX != scale) view.scaleX = scale
         }
         header.requestLayout()
     }

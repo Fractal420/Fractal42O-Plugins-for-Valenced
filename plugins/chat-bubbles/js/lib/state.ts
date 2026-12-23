@@ -3,6 +3,7 @@ import type { ChatBubblesStorage } from '../types'
 
 interface StorageLike {
 	cache?: Partial<ChatBubblesStorage>
+	get?(): Promise<Partial<ChatBubblesStorage> | undefined>
 	subscribe?(listener: (data?: unknown) => void): (() => void) | void
 }
 

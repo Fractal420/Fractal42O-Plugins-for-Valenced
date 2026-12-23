@@ -5,7 +5,7 @@
 	"description": "Side chat bubbles with Aurora, Glass and Neon styles, custom color picker, gradient colors, grouped tails, per-person colors, rounded avatars and tap-for-time. Use Settings → Chat Bubbles.",
 	"author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
 	"icon": "ChatIcon",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"dependencies": {
 		"valenced.api": { "version": ">=1 <2" },
 		"discord": { "version": ">=358.15" }
