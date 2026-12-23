@@ -25,7 +25,7 @@ Plugins developed for this repository.
 | Plugin | About |
 |:--|:--|
 | **[App Backup](plugins/app-backup)** | Saves the app data folder to a ZIP file and restores it on the next start, so you can move your data to another install of Valenced. Use Settings → App Backup. |
-| **[Free App Icons](plugins/free-app-icons)** | Unlocks Discord's official alternate app icons without Nitro, and pins a home screen shortcut with your own image and text. Use Settings → App Icon after enabling. |
+| **[Free App Icons](plugins/free-app-icons)** | Unlocks Discord's official alternate app icons without Nitro, and pins a home screen shortcut with your own image and text. The settings screen also points to Clone Keeper for Discord clones with custom app icons. Use Settings → App Icon after enabling. |
 | **[Chat Bubbles](plugins/chat-bubbles)** | Adds side chat bubbles with Aurora, Glass and Neon styles, a custom color picker, gradient colors, grouped tails, per-person colors, rounded avatars and tap-for-time. Own messages keep the default left layout and use the accent bubble color. Use Settings → Chat Bubbles. |
 
 ### ❖ Ported

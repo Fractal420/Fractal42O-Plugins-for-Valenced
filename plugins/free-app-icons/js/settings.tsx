@@ -131,6 +131,11 @@ export default function SettingsComponent({ api }: Props) {
 						Android cannot replace the real Discord app icon. This pins a home
 						screen shortcut with your image that opens Discord.
 					</Text>
+					<Text variant="body-sm/medium" color="text-muted">
+						Need a real custom app icon? Use our Clone Keeper app. It makes
+						Discord clones with custom icons, which is better than a home screen
+						shortcut.
+					</Text>
 				</Stack>
 			</Page>
 		</ScrollView>
