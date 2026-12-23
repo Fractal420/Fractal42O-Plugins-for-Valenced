@@ -57,7 +57,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 | Plugin | ID | Code |
 |:--|:--|:--|
 | App Backup (`plugins/app-backup`, `1.0.7`) | `fractal420.app-backup` | Kotlin ZIP save and boot-time restore (process stops after restore; old paths remapped and repaired at boot); TS settings screen with error copy. |
-| Free App Icons (`plugins/free-app-icons`, `1.3.2`) | `fractal420.free-app-icons` | JS patch for alternate icons; Kotlin PNG crop and home screen shortcut; TS settings screen with a Clone Keeper tip near shortcut creation (clone apps with custom icons are better than a shortcut). |
+| Free App Icons (`plugins/free-app-icons`, `1.3.3`) | `fractal420.free-app-icons` | JS patch for alternate icons; Kotlin PNG crop and home screen shortcut; TS settings screen with a Clone Keeper tip near shortcut creation (my Clone Keeper app makes clones with custom icons, better than a shortcut) and a clickable button to its latest release. |
 | Chat Bubbles (`plugins/chat-bubbles`, `1.0.14`) | `fractal420.chat-bubbles` | JS settings, style presets, live preview and color picker (presets, hue/saturation/brightness sliders, hex field); Kotlin hooks the Discord 358.15 MessageView bind and MessageContentView measure, draws side bubbles with gradient/outline styles, grouped tails, per-person colors, rounded avatars, and tap-for-time. Own messages stay on the default left layout (no header, avatar, reply or bubble mirroring) and are highlighted with the accent bubble color on the left with a left tail. Startup waits for saved settings and retries native configuration. |
 
 - Agent pointer files: `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md`. They send other agents to this file.

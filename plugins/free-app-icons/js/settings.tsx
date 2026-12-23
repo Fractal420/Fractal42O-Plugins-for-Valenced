@@ -4,6 +4,7 @@ import { Design } from '@valenced/discord/design'
 import { useState } from 'react'
 import {
 	Image,
+	Linking,
 	ScrollView,
 	StyleSheet,
 	TurboModuleRegistry,
@@ -34,6 +35,9 @@ function showErrorToast(e: unknown) {
 		variant: 'critical',
 	})
 }
+
+const CLONE_KEEPER_RELEASE_URL =
+	'https://github.com/Fractal420/clone-keeper/releases/latest'
 
 const styles = StyleSheet.create({
 	preview: { width: 96, height: 96, borderRadius: 20 },
@@ -87,6 +91,10 @@ export default function SettingsComponent({ api }: Props) {
 		})
 	}
 
+	const openRelease = async () => {
+		await Linking.openURL(CLONE_KEEPER_RELEASE_URL)
+	}
+
 	return (
 		<ScrollView>
 			<Page spacing={16}>
@@ -132,10 +140,16 @@ export default function SettingsComponent({ api }: Props) {
 						screen shortcut with your image that opens Discord.
 					</Text>
 					<Text variant="body-sm/medium" color="text-muted">
-						Need a real custom app icon? Use our Clone Keeper app. It makes
+						Need a real custom app icon? Use my Clone Keeper app. It makes
 						Discord clones with custom icons, which is better than a home screen
 						shortcut.
 					</Text>
+					<Button
+						variant="secondary"
+						disabled={busy}
+						text="Get latest Clone Keeper release"
+						onPress={() => run(openRelease)}
+					/>
 				</Stack>
 			</Page>
 		</ScrollView>
