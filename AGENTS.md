@@ -71,7 +71,7 @@ These instructions are for every AI agent and every new chat. The repo files are
 
 ## Release facts
 
-- Every push to `main` runs **Release plugins**. It plans releases from `plugins/*/manifest.json` versions, builds only the planned plugins that are not in `pool/` on `gh-pages`, updates `index.json`, and tags changelogs. The workflow caches Gradle and Bun dependencies.
+- Every push to `main` runs **Release plugins**. It plans releases from `plugins/*/manifest.json` versions, builds only the planned plugins that are not in `pool/` on `gh-pages`, updates `index.json`, and tags changelogs. The workflow caches Gradle build outputs and Bun dependencies.
 - A push with no new plugin version skips the build steps. Do not wait for a build after docs, skill or `AGENTS.md`-only pushes.
 - Release workflow needs secret `READ_PACKAGES_TOKEN` (`read:packages`) for Kotlin plugins. Validate needs variable `ACKNOWLEDGE_PR_SECURITY_WARNING=true`.
 - To test: push to `main`, refresh the repository in Valenced, update the plugin, then use the feature.

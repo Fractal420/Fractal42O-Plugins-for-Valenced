@@ -220,6 +220,11 @@ configure(subprojects.filter { project -> pluginRoots.any { project.path.startsW
 
         val buildToolsVersion = androidExt.buildToolsVersion
 
+        inputs.property("compileSdk", compileSdkVer)
+        inputs.property("minSdk", minSdkVer)
+        inputs.property("buildToolsVersion", buildToolsVersion)
+        outputs.cacheIf { true }
+
         doLast {
             val classFiles = classDirs.asFileTree.matching { include("**/*.class") }.files
             if (classFiles.isEmpty()) error("No compiled classes found to dex in $path.")
@@ -316,10 +321,15 @@ val buildJsTasks = pluginDefs.filter { it.scriptName != null }.associate { def -
         mustRunAfter(cleanTasks)
 
         inputs.files(jsConfigFiles).withPropertyName("config")
+        inputs.files(fileTree("node_modules/@valenced")).withPropertyName("pluginCli")
         inputs.property("dev", jsDev)
-        // Everything this plugin's bundle can be built from.
-        inputs.files(fileTree(def.dir) { exclude("build/**", "src/**") }).withPropertyName("sources")
+        // Everything this plugin's bundle can be built from. The manifest version does not
+        // affect the bundle, so only the script and id properties are inputs from it.
+        inputs.files(fileTree(def.dir) { exclude("build/**", "src/**", "manifest.json") }).withPropertyName("sources")
+        inputs.property("pluginId", def.id)
+        inputs.property("scriptName", def.scriptName ?: "")
         outputs.dir(File(def.dir, "build/js")).withPropertyName("bundle")
+        outputs.cacheIf { true }
 
         doLast {
             val tool = jsToolOrWarn() ?: return@doLast
