@@ -204,7 +204,7 @@ private class SavedHeaderLayout(
     val marginEnd: Int,
     val leftMargin: Int,
     val rightMargin: Int,
-    val layoutDirection: Int,
+    val directions: List<Pair<View, Int>>,
 )
 
 private class SavedAvatarLayout(
@@ -520,15 +520,27 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
     }
 
+    private fun collectHeaderDirections(view: View, out: MutableList<Pair<View, Int>>) {
+        out += view to view.layoutDirection
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i) ?: continue
+                collectHeaderDirections(child, out)
+            }
+        }
+    }
+
     private fun placeOwnHeader(header: View, density: Float) {
         val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val saved = headerLayouts.getOrPut(header) {
+            val directions = ArrayList<Pair<View, Int>>()
+            collectHeaderDirections(header, directions)
             SavedHeaderLayout(
                 marginStart = lp.marginStart,
                 marginEnd = lp.marginEnd,
                 leftMargin = lp.leftMargin,
                 rightMargin = lp.rightMargin,
-                layoutDirection = header.layoutDirection,
+                directions = directions,
             )
         }
         val start = saved.marginStart.takeIf { it > 0 }
@@ -542,9 +554,12 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         lp.marginEnd = start
         lp.rightMargin = start
         header.layoutParams = lp
-        if (header.layoutDirection != View.LAYOUT_DIRECTION_RTL) {
-            header.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        for ((view, _) in saved.directions) {
+            if (view.layoutDirection != View.LAYOUT_DIRECTION_RTL) {
+                view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
         }
+        header.requestLayout()
     }
 
     private fun restoreHeaderLayout(header: View) {
@@ -555,9 +570,12 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         lp.leftMargin = saved.leftMargin
         lp.rightMargin = saved.rightMargin
         header.layoutParams = lp
-        if (header.layoutDirection != saved.layoutDirection) {
-            header.layoutDirection = saved.layoutDirection
+        for ((view, direction) in saved.directions) {
+            if (view.layoutDirection != direction) {
+                view.layoutDirection = direction
+            }
         }
+        header.requestLayout()
     }
 
     private fun placeOwnAvatar(avatar: View, density: Float) {
