@@ -18,18 +18,14 @@ import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
-import android.text.Spannable
 import android.text.Spanned
 import android.text.format.DateFormat
 import android.text.style.ClickableSpan
-import android.text.style.LeadingMarginSpan
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
 import app.valenced.plugins.PluginScope
@@ -107,12 +103,6 @@ private const val CONTENT_VIEW = "com.discord.chat.presentation.message.view.Mes
 private const val DISCORD_EPOCH = 1420070400000L
 private const val PAD_H_DP = 12f
 private const val PAD_V_DP = 8f
-private const val RIGHT_GAP_DP = 8f
-private const val BUBBLE_AVATAR_GAP_DP = 8f
-private const val AVATAR_FALLBACK_DP = 40f
-private const val AVATAR_MARGIN_FALLBACK_DP = 12f
-private const val HEADER_MARGIN_FALLBACK_DP = 64f
-private const val BUBBLE_LEFT_MIN_DP = 8f
 private const val TAIL_W_DP = 5f
 private const val TAIL_H_DP = 13f
 private const val JOINED_DP = 7f
@@ -202,55 +192,6 @@ private class RowState(val accessories: ViewGroup?) {
     var listener: View.OnLayoutChangeListener? = null
 }
 
-private class SavedHeaderLayout(
-    val marginStart: Int,
-    val marginEnd: Int,
-    val leftMargin: Int,
-    val rightMargin: Int,
-    val scales: List<Pair<View, Float>>,
-)
-
-private class SavedMarginSpan(
-    val span: LeadingMarginSpan,
-    val start: Int,
-    val end: Int,
-    val flags: Int,
-)
-
-private class SavedChild(
-    val view: View,
-    val translation: Float,
-    val scale: Float,
-)
-
-private class SavedReplyLayout(
-    val leading: View?,
-    val order: List<View>,
-    val previewChildren: List<SavedChild>,
-    val leadingChildren: List<SavedChild>,
-    val textPadding: IntArray?,
-    val textDirection: Int?,
-    val textGravity: Int?,
-    val textAlignment: Int?,
-) {
-    var reversed = false
-    var removedFrom: Spannable? = null
-    var spans: List<SavedMarginSpan> = emptyList()
-    var mirrorSpan: LeadingMarginSpan? = null
-    var mirrorMargin: Int = -1
-}
-
-private class SavedAvatarLayout(
-    val parentStart: Boolean,
-    val parentLeft: Boolean,
-    val parentEnd: Boolean,
-    val parentRight: Boolean,
-    val marginStart: Int,
-    val marginEnd: Int,
-    val leftMargin: Int,
-    val rightMargin: Int,
-)
-
 private class SavedText(
     val background: Drawable?,
     val padding: IntArray,
@@ -319,12 +260,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     // Main thread only.
     private val rows = WeakHashMap<ViewGroup, RowState>()
     private val texts = WeakHashMap<TextView, SavedText>()
-    private val movedAccessories = WeakHashMap<View, Float>()
     private val avatarSaved = WeakHashMap<View, Pair<ViewOutlineProvider?, Boolean>>()
-    private val avatarLayouts = WeakHashMap<View, SavedAvatarLayout>()
-    private val headerLayouts = WeakHashMap<View, SavedHeaderLayout>()
-    private val replyLayouts = WeakHashMap<View, SavedReplyLayout>()
-    private val replyWatchers = WeakHashMap<View, View.OnLayoutChangeListener>()
     private var staleScheduled = false
     private var tapRow: WeakReference<ViewGroup>? = null
     private var tapDownTime = 0L
@@ -439,7 +375,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
 
         state.mode = modeFor(state)
         styledCount = rows.values.count { it.mode != Mode.NONE }
-        applyRowChrome(row, state)
         applyAvatar(row)
         val accessories = state.accessories
         if (accessories != null) {
@@ -454,9 +389,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                     child.requestLayout()
                 }
             }
-            applyLayout(row, accessories, state)
+            applyLayout(accessories, state)
         }
-        state.accessories?.let { reshapeTexts(it, state) }
         scheduleStalePass(row)
     }
 
@@ -468,7 +402,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 try {
                     val state = rows[row] ?: return@OnLayoutChangeListener
-                    applyLayout(row, v as ViewGroup, state)
+                    applyLayout(v as ViewGroup, state)
                 } catch (e: Throwable) {
                     fail("layout", e)
                 }
@@ -540,378 +474,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         error("Function0.invoke not found")
     }
 
-    private fun applyRowChrome(row: ViewGroup, state: RowState, stopping: Boolean = false) {
-        val header = row.findViewById<View>(id(row, "header"))
-        val avatar = row.findViewById<View>(id(row, "author_avatar"))
-        if (state.mode == Mode.OWN && !stopping) {
-            val density = row.resources.displayMetrics.density
-            if (header != null) placeOwnHeader(header, density)
-            if (avatar != null) placeOwnAvatar(avatar, density)
-            applyReplyMirror(row, mirrored = true)
-        } else {
-            if (header != null) restoreHeaderLayout(header)
-            if (avatar != null) restoreAvatarLayout(avatar)
-            applyReplyMirror(row, mirrored = false)
-        }
-    }
-
-    private fun collectHeaderLeaves(view: View, out: MutableList<Pair<View, Float>>) {
-        if (view is ViewGroup && view.childCount > 0) {
-            for (i in 0 until view.childCount) {
-                val child = view.getChildAt(i) ?: continue
-                collectHeaderLeaves(child, out)
-            }
-        } else {
-            out += view to view.scaleX
-        }
-    }
-
-    private fun collectHeaderScales(header: View, out: MutableList<Pair<View, Float>>) {
-        out += header to header.scaleX
-        if (header is ViewGroup) {
-            for (i in 0 until header.childCount) {
-                val child = header.getChildAt(i) ?: continue
-                collectHeaderLeaves(child, out)
-            }
-        }
-    }
-
-    private fun placeOwnHeader(header: View, density: Float) {
-        val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        val saved = headerLayouts.getOrPut(header) {
-            val scales = ArrayList<Pair<View, Float>>()
-            collectHeaderScales(header, scales)
-            SavedHeaderLayout(
-                marginStart = lp.marginStart,
-                marginEnd = lp.marginEnd,
-                leftMargin = lp.leftMargin,
-                rightMargin = lp.rightMargin,
-                scales = scales,
-            )
-        }
-        val start = saved.marginStart.takeIf { it > 0 }
-            ?: saved.leftMargin.takeIf { it > 0 }
-            ?: (HEADER_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
-        val end = saved.marginEnd.takeIf { it > 0 }
-            ?: saved.rightMargin.takeIf { it > 0 }
-            ?: 0
-        lp.marginStart = end
-        lp.leftMargin = end
-        lp.marginEnd = start
-        lp.rightMargin = start
-        header.layoutParams = lp
-        for ((view, _) in saved.scales) {
-            if (view.scaleX != -1f) view.scaleX = -1f
-        }
-        header.requestLayout()
-    }
-
-    private fun restoreHeaderLayout(header: View) {
-        val saved = headerLayouts.remove(header) ?: return
-        val lp = header.layoutParams as? ViewGroup.MarginLayoutParams ?: return
-        lp.marginStart = saved.marginStart
-        lp.marginEnd = saved.marginEnd
-        lp.leftMargin = saved.leftMargin
-        lp.rightMargin = saved.rightMargin
-        header.layoutParams = lp
-        for ((view, scale) in saved.scales) {
-            if (view.scaleX != scale) view.scaleX = scale
-        }
-        header.requestLayout()
-    }
-
-    private fun placeOwnAvatar(avatar: View, density: Float) {
-        val lp = avatar.layoutParams as? RelativeLayout.LayoutParams ?: return
-        val saved = avatarLayouts.getOrPut(avatar) {
-            SavedAvatarLayout(
-                parentStart = lp.getRule(RelativeLayout.ALIGN_PARENT_START) != 0,
-                parentLeft = lp.getRule(RelativeLayout.ALIGN_PARENT_LEFT) != 0,
-                parentEnd = lp.getRule(RelativeLayout.ALIGN_PARENT_END) != 0,
-                parentRight = lp.getRule(RelativeLayout.ALIGN_PARENT_RIGHT) != 0,
-                marginStart = lp.marginStart,
-                marginEnd = lp.marginEnd,
-                leftMargin = lp.leftMargin,
-                rightMargin = lp.rightMargin,
-            )
-        }
-        val margin = saved.marginStart.takeIf { it > 0 }
-            ?: saved.leftMargin.takeIf { it > 0 }
-            ?: (AVATAR_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_LEFT)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
-        lp.addRule(RelativeLayout.ALIGN_PARENT_END, RelativeLayout.TRUE)
-        lp.marginStart = 0
-        lp.leftMargin = 0
-        lp.marginEnd = margin
-        lp.rightMargin = margin
-        avatar.layoutParams = lp
-    }
-
-    private fun restoreAvatarLayout(avatar: View) {
-        val saved = avatarLayouts.remove(avatar) ?: return
-        val lp = avatar.layoutParams as? RelativeLayout.LayoutParams ?: return
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_LEFT)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
-        lp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
-        if (saved.parentStart) lp.addRule(RelativeLayout.ALIGN_PARENT_START, RelativeLayout.TRUE)
-        if (saved.parentLeft) lp.addRule(RelativeLayout.ALIGN_PARENT_LEFT, RelativeLayout.TRUE)
-        if (saved.parentEnd) lp.addRule(RelativeLayout.ALIGN_PARENT_END, RelativeLayout.TRUE)
-        if (saved.parentRight) lp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT, RelativeLayout.TRUE)
-        lp.marginStart = saved.marginStart
-        lp.marginEnd = saved.marginEnd
-        lp.leftMargin = saved.leftMargin
-        lp.rightMargin = saved.rightMargin
-        avatar.layoutParams = lp
-    }
-
-    private fun replyTextView(row: ViewGroup, preview: View): TextView? =
-        preview.findViewById<TextView>(id(row, "reply_text"))
-
-    private fun replyLeadingView(row: ViewGroup, preview: View): View? =
-        preview.findViewById<View>(id(row, "reply_leading_views"))
-
-    private fun watchReply(row: ViewGroup, preview: View) {
-        if (replyWatchers.containsKey(preview)) return
-        val ref = WeakReference(row)
-        val watcher = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            try {
-                val parent = ref.get() ?: return@OnLayoutChangeListener
-                updateOwnReply(parent, view)
-            } catch (e: Throwable) {
-                fail("reply", e)
-            }
-        }
-        replyWatchers[preview] = watcher
-        preview.addOnLayoutChangeListener(watcher)
-    }
-
-    private fun updateOwnReply(row: ViewGroup, preview: View) {
-        val saved = replyLayouts[preview] ?: return
-        if (preview.width <= 0) return
-        val group = preview as? ViewGroup ?: return
-        val leadingId = id(row, "reply_leading_views")
-        val textId = id(row, "reply_text")
-        for (child in saved.previewChildren) {
-            val view = child.view
-            if (view.parent !== group || view.visibility != View.VISIBLE) continue
-            val tx = (preview.width - view.left - view.right).toFloat()
-            if (view.translationX != tx) view.translationX = tx
-            val scale = if (view.id == leadingId || view.id == textId) 1f else -1f
-            if (view.scaleX != scale) view.scaleX = scale
-        }
-        for (child in saved.leadingChildren) {
-            if (child.view.scaleX != 1f) child.view.scaleX = 1f
-        }
-        val text = replyTextView(row, preview) ?: return
-        if (text.scaleX != 1f) text.scaleX = 1f
-        var relayout = false
-        if (text.textDirection != View.TEXT_DIRECTION_RTL) {
-            text.textDirection = View.TEXT_DIRECTION_RTL
-            relayout = true
-        }
-        val padding = saved.textPadding
-        if (padding != null) {
-            val left = padding[2]
-            val top = padding[1]
-            val right = padding[0]
-            val bottom = padding[3]
-            if (text.paddingLeft != left || text.paddingTop != top ||
-                text.paddingRight != right || text.paddingBottom != bottom
-            ) {
-                text.setPadding(left, top, right, bottom)
-                relayout = true
-            }
-        }
-        val gravity = saved.textGravity
-        if (gravity != null) {
-            val horizontal = Gravity.getAbsoluteGravity(gravity, View.LAYOUT_DIRECTION_LTR) and
-                Gravity.HORIZONTAL_GRAVITY_MASK
-            val wantHorizontal = when (horizontal) {
-                Gravity.LEFT -> Gravity.END
-                Gravity.RIGHT -> Gravity.START
-                else -> gravity and Gravity.HORIZONTAL_GRAVITY_MASK
-            }
-            val want = (gravity and Gravity.HORIZONTAL_GRAVITY_MASK.inv()) or wantHorizontal
-            if (text.gravity != want) {
-                text.gravity = want
-                relayout = true
-            }
-        }
-        val alignment = saved.textAlignment
-        val wantAlignment = when (alignment) {
-            View.TEXT_ALIGNMENT_VIEW_START -> View.TEXT_ALIGNMENT_VIEW_END
-            View.TEXT_ALIGNMENT_VIEW_END -> View.TEXT_ALIGNMENT_VIEW_START
-            else -> alignment
-        }
-        if (wantAlignment != null && text.textAlignment != wantAlignment) {
-            text.textAlignment = wantAlignment
-            relayout = true
-        }
-        val builder = text.text as? Spannable
-        if (builder != null && builder.length > 0) {
-            val originalMargin = saved.spans.sumOf { item ->
-                runCatching { item.span.getLeadingMargin(true) }.getOrDefault(0)
-            }.coerceAtLeast(0)
-            val leading = saved.leading
-            val geometryMargin = if (leading != null) {
-                (leading.right - text.left).coerceAtLeast(0)
-            } else {
-                0
-            }
-            val margin = if (originalMargin > 0) originalMargin else geometryMargin
-            val existing = saved.mirrorSpan
-            val existingStart = existing?.let { builder.getSpanStart(it) } ?: -1
-            if (margin > 0 && (existing == null || existingStart < 0 || saved.mirrorMargin != margin)) {
-                if (existing != null && existingStart >= 0) {
-                    runCatching { builder.removeSpan(existing) }
-                }
-                val span = LeadingMarginSpan.Standard(margin, 0)
-                val flags = saved.spans.firstOrNull()?.flags ?: Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                runCatching { builder.setSpan(span, 0, builder.length, flags) }
-                saved.mirrorSpan = span
-                saved.mirrorMargin = margin
-                relayout = true
-            }
-        }
-        if (relayout) text.requestLayout()
-    }
-
-    private fun restoreReplyMirror(row: ViewGroup, preview: View) {
-        replyWatchers.remove(preview)?.let(preview::removeOnLayoutChangeListener)
-        val saved = replyLayouts.remove(preview) ?: return
-        for (child in saved.previewChildren) {
-            val view = child.view
-            if (view.translationX != child.translation) view.translationX = child.translation
-            if (view.scaleX != child.scale) view.scaleX = child.scale
-        }
-        for (child in saved.leadingChildren) {
-            if (child.view.scaleX != child.scale) child.view.scaleX = child.scale
-        }
-        val leading = saved.leading
-        if (leading is ViewGroup && saved.reversed) {
-            val params = saved.order.map { it.layoutParams }
-            leading.removeAllViews()
-            for (i in saved.order.indices) leading.addView(saved.order[i], params[i])
-            saved.reversed = false
-        }
-        val text = replyTextView(row, preview) ?: return
-        val padding = saved.textPadding
-        if (padding != null && (text.paddingLeft != padding[0] || text.paddingTop != padding[1] ||
-                text.paddingRight != padding[2] || text.paddingBottom != padding[3])
-        ) {
-            text.setPadding(padding[0], padding[1], padding[2], padding[3])
-        }
-        val direction = saved.textDirection
-        if (direction != null && text.textDirection != direction) text.textDirection = direction
-        val gravity = saved.textGravity
-        if (gravity != null && text.gravity != gravity) text.gravity = gravity
-        val alignment = saved.textAlignment
-        if (alignment != null && text.textAlignment != alignment) text.textAlignment = alignment
-        val builder = text.text as? Spannable
-        if (builder != null) {
-            val mirror = saved.mirrorSpan
-            if (mirror != null && builder.getSpanStart(mirror) >= 0) {
-                runCatching { builder.removeSpan(mirror) }
-            }
-            saved.mirrorSpan = null
-            saved.mirrorMargin = -1
-            if (saved.removedFrom === builder) {
-                for (item in saved.spans) {
-                    if (builder.getSpanStart(item.span) < 0) {
-                        runCatching { builder.setSpan(item.span, item.start, item.end, item.flags) }
-                    }
-                }
-            }
-        }
-        text.requestLayout()
-    }
-
-    private fun applyReplyMirror(row: ViewGroup, mirrored: Boolean) {
-        val preview = row.findViewById<View>(id(row, "reply_preview_view")) ?: return
-        if (!mirrored) {
-            restoreReplyMirror(row, preview)
-            return
-        }
-        val group = preview as? ViewGroup ?: return
-        val leading = replyLeadingView(row, preview)
-        val text = replyTextView(row, preview)
-        val saved = replyLayouts.getOrPut(preview) {
-            val previewChildren = ArrayList<SavedChild>()
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i) ?: continue
-                previewChildren += SavedChild(child, child.translationX, child.scaleX)
-            }
-            val order = ArrayList<View>()
-            val leadingChildren = ArrayList<SavedChild>()
-            if (leading is ViewGroup) {
-                for (i in 0 until leading.childCount) {
-                    val item = leading.getChildAt(i) ?: continue
-                    order += item
-                    leadingChildren += SavedChild(item, item.translationX, item.scaleX)
-                }
-            }
-            SavedReplyLayout(
-                leading = leading,
-                order = order,
-                previewChildren = previewChildren,
-                leadingChildren = leadingChildren,
-                textPadding = text?.let {
-                    intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom)
-                },
-                textDirection = text?.textDirection,
-                textGravity = text?.gravity,
-                textAlignment = text?.textAlignment,
-            )
-        }
-        val head = saved.leading
-        if (head is ViewGroup && !saved.reversed && saved.order.size > 1) {
-            val params = saved.order.map { it.layoutParams }
-            head.removeAllViews()
-            for (i in saved.order.indices.reversed()) head.addView(saved.order[i], params[i])
-            saved.reversed = true
-        }
-        if (text != null) {
-            val builder = text.text as? Spannable
-            if (builder != null && saved.removedFrom !== builder) {
-                val spans = ArrayList<SavedMarginSpan>()
-                for (span in builder.getSpans(0, builder.length, LeadingMarginSpan::class.java)) {
-                    spans += SavedMarginSpan(
-                        span = span,
-                        start = builder.getSpanStart(span),
-                        end = builder.getSpanEnd(span),
-                        flags = builder.getSpanFlags(span),
-                    )
-                }
-                saved.spans = spans
-                saved.removedFrom = builder
-                saved.mirrorSpan = null
-                saved.mirrorMargin = -1
-                for (item in spans) runCatching { builder.removeSpan(item.span) }
-                text.requestLayout()
-            }
-        }
-        watchReply(row, preview)
-        updateOwnReply(row, preview)
-    }
-
-    private fun ownBubbleInset(row: View, density: Float): Int {
-        val avatar = row.findViewById<View>(id(row, "author_avatar"))
-        val lp = avatar?.layoutParams
-        val width = avatar?.width?.takeIf { it > 0 }
-            ?: lp?.width?.takeIf { it > 0 }
-            ?: (AVATAR_FALLBACK_DP * density + 0.5f).toInt()
-        val margin = when {
-            lp is RelativeLayout.LayoutParams && lp.marginEnd > 0 -> lp.marginEnd
-            lp is RelativeLayout.LayoutParams && lp.rightMargin > 0 -> lp.rightMargin
-            else -> (AVATAR_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
-        }
-        val gap = (BUBBLE_AVATAR_GAP_DP * density + 0.5f).toInt()
-        return width + margin + gap
-    }
-
     private fun applyAvatar(row: ViewGroup) {
         val avatar = row.findViewById<View>(id(row, "author_avatar")) ?: return
         val radius = config.avatarRadiusDp * avatar.resources.displayMetrics.density
@@ -944,7 +506,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         val joinTop = state.position == GroupPosition.MIDDLE || state.position == GroupPosition.END
         val joinBottom = state.position == GroupPosition.START || state.position == GroupPosition.MIDDLE
         bubble.setShape(
-            tailRight = state.mode == Mode.OWN,
+            tailRight = false,
             joinTop = joinTop,
             joinBottom = joinBottom,
             tails = config.tails,
@@ -998,8 +560,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         val padH = (PAD_H_DP * density + 0.5f).toInt()
         val padV = (PAD_V_DP * density + 0.5f).toInt()
         val tailReserve = if (config.tails) (tailWidth + 0.5f).toInt() else 0
-        val left = padH + if (!own && config.tails) tailReserve else 0
-        val right = padH + if (own && config.tails) tailReserve else 0
+        val left = padH + if (config.tails) tailReserve else 0
+        val right = padH
         if (text.paddingLeft != left || text.paddingTop != padV ||
             text.paddingRight != right || text.paddingBottom != padV
         ) {
@@ -1051,13 +613,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             val row = text.parent?.parent as? View
             val rowWidth = row?.width?.takeIf { it > 0 }
                 ?: text.resources.displayMetrics.widthPixels
-            var max = (rowWidth * (config.maxWidthPercent / 100f)).toInt().coerceAtLeast(1)
-            if (state.mode == Mode.OWN && row != null) {
-                val density = text.resources.displayMetrics.density
-                val minLeft = (BUBBLE_LEFT_MIN_DP * density + 0.5f).toInt()
-                val fit = rowWidth - ownBubbleInset(row, density) - minLeft
-                if (fit > 0) max = minOf(max, fit)
-            }
+            val max = (rowWidth * (config.maxWidthPercent / 100f)).toInt().coerceAtLeast(1)
             val limit = if (available > 0) minOf(available, max) else max
             remeasuring = true
             try {
@@ -1082,59 +638,9 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         return rows[row]
     }
 
-    private fun applyLayout(row: ViewGroup, accessories: ViewGroup, state: RowState) {
-        if (!enabled) return
-        val density = row.resources.displayMetrics.density
-        val gap = if (state.mode == Mode.OWN) {
-            ownBubbleInset(row, density)
-        } else {
-            (RIGHT_GAP_DP * density + 0.5f).toInt()
-        }
-        val target = accessories.width - accessories.paddingRight - gap
-        for (i in 0 until accessories.childCount) {
-            val child = accessories.getChildAt(i) ?: continue
-            if (child is TextView && contentClass.isInstance(child)) {
-                val saved = texts[child] ?: continue
-                val translation = if (state.mode == Mode.OWN && child.width > 0 && accessories.width > 0) {
-                    (target - child.right).coerceAtLeast(0).toFloat()
-                } else {
-                    saved.translationX
-                }
-                if (child.translationX != translation) child.translationX = translation
-                continue
-            }
-            if (state.mode == Mode.OWN && child.width > 0) {
-                val original = movedAccessories.getOrPut(child) { child.translationX }
-                val span = (child as? ViewGroup)?.let { contentSpan(it, 0, 0) }
-                    ?: (0 to child.width)
-                val translation = original + (target - (child.left + span.second)).coerceAtLeast(0).toFloat()
-                if (child.translationX != translation) child.translationX = translation
-            } else {
-                movedAccessories.remove(child)?.let {
-                    if (child.translationX != it) child.translationX = it
-                }
-            }
-        }
-        if (state.mode == Mode.OWN) reshapeTexts(accessories, state)
-    }
-
-    private fun contentSpan(group: ViewGroup, x: Int, depth: Int): Pair<Int, Int>? {
-        var left = Int.MAX_VALUE
-        var right = Int.MIN_VALUE
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i) ?: continue
-            if (child.visibility != View.VISIBLE || child.width <= 0 || child.height <= 0) continue
-            val childX = x + child.left
-            val inner = if (child is ViewGroup && child.background == null && depth < 5) {
-                contentSpan(child, childX, depth + 1)
-            } else {
-                null
-            }
-            val (a, b) = inner ?: (childX to childX + child.width)
-            left = minOf(left, a)
-            right = maxOf(right, b)
-        }
-        return if (left <= right) left to right else null
+    private fun applyLayout(accessories: ViewGroup, state: RowState) {
+        if (!enabled || state.mode == Mode.NONE) return
+        reshapeTexts(accessories, state)
     }
 
     private fun reshapeTexts(accessories: ViewGroup, state: RowState) {
@@ -1178,7 +684,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             val next = modeFor(state)
             val changed = next != state.mode
             state.mode = next
-            applyRowChrome(row, state)
             applyAvatar(row)
             val accessories = state.accessories ?: continue
             for (i in 0 until accessories.childCount) {
@@ -1187,7 +692,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                 if (next != Mode.NONE) styleText(child, state) else restoreText(child)
                 if (changed) child.requestLayout()
             }
-            applyLayout(row, accessories, state)
+            applyLayout(accessories, state)
         }
         styledCount = rows.values.count { it.mode != Mode.NONE }
     }
@@ -1195,17 +700,12 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private fun restoreAll(detach: Boolean = false) {
         for ((row, state) in rows.entries.toList()) {
             state.mode = Mode.NONE
-            applyRowChrome(row, state, stopping = true)
             state.accessories?.let { accessories ->
                 for (i in 0 until accessories.childCount) {
                     val child = accessories.getChildAt(i) ?: continue
                     if (child is TextView && contentClass.isInstance(child)) {
                         restoreText(child)
                         child.requestLayout()
-                    } else {
-                        movedAccessories.remove(child)?.let {
-                            if (child.translationX != it) child.translationX = it
-                        }
                     }
                 }
             }
@@ -1218,14 +718,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             restoreText(text)
         }
         for (avatar in avatarSaved.keys.toList()) restoreAvatar(avatar)
-        for (avatar in avatarLayouts.keys.toList()) restoreAvatarLayout(avatar)
-        avatarLayouts.clear()
-        for (header in headerLayouts.keys.toList()) restoreHeaderLayout(header)
-        headerLayouts.clear()
-        for ((view, tx) in movedAccessories.entries.toList()) {
-            if (view.translationX != tx) view.translationX = tx
-        }
-        movedAccessories.clear()
         styledCount = 0
         rows.clear()
         texts.clear()
