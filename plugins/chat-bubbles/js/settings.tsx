@@ -3,12 +3,22 @@ import { Design } from '@valenced/discord/design'
 import { useEffect, useState } from 'react'
 import { ScrollView, TouchableOpacity, View } from 'react-native'
 import { DEFAULTS } from './defaults'
-import { colorIntToHex, hexToColorInt, PRESET_COLORS } from './lib/colorPicker'
+import {
+	colorIntToHex,
+	colorIntToHsv,
+	colorIntToRgb,
+	hexToColorInt,
+	hsvToColorInt,
+	hsvToHex,
+	isLightColor,
+	PRESET_COLORS,
+} from './lib/colorPicker'
 import { updateBubbleAppearance } from './lib/manager'
 import { argbToRgba, buildNativeConfig } from './lib/theme'
 import { getBubbleStatus } from './native'
 import type { PluginSettingsComponent } from '@valenced/plugins/types'
 import type { ComponentProps } from 'react'
+import type { HsvColor } from './lib/colorPicker'
 import type { BubbleStyle, ChatBubblesStorage } from './types'
 
 const { Card, Slider, TableRowGroup, TableSwitchRow, Text, TextInput } = Design
@@ -26,14 +36,19 @@ type Props = ComponentProps<
 export default function SettingsComponent({ api }: Props) {
 	const stored = api.jsonStorage.use() ?? {}
 	const settings: ChatBubblesStorage = { ...DEFAULTS, ...stored }
-	const [hexText, setHexText] = useState(() =>
-		colorIntToHex(settings.accentColor),
-	)
+	const currentAccent =
+		typeof settings.accentColor === 'number' ? settings.accentColor : 0x5865f2
+	const [hexText, setHexText] = useState(() => colorIntToHex(currentAccent))
+	const [hsv, setHsv] = useState(() => colorIntToHsv(currentAccent))
 	const [status, setStatus] = useState('Checking bubble engine...')
+	const hexIsValid = hexText.trim() === '' || hexToColorInt(hexText) !== null
 
 	useEffect(() => {
-		setHexText(colorIntToHex(settings.accentColor))
-	}, [settings.accentColor])
+		const hex = colorIntToHex(currentAccent)
+		setHsv(prev =>
+			hsvToHex(prev) === hex ? prev : colorIntToHsv(currentAccent),
+		)
+	}, [currentAccent])
 
 	useEffect(() => {
 		let alive = true
@@ -60,9 +75,22 @@ export default function SettingsComponent({ api }: Props) {
 		updateBubbleAppearance({ ...settings, ...patch })
 	}
 
-	const currentAccent =
-		typeof settings.accentColor === 'number' ? settings.accentColor : 0x5865f2
+	const applyAccent = (color: number) => {
+		setHexText(colorIntToHex(color))
+		setHsv(colorIntToHsv(color))
+		update({ accentColor: color })
+	}
+
+	const applyHsv = (patch: Partial<HsvColor>) => {
+		const next = { ...hsv, ...patch }
+		setHsv(next)
+		const color = hsvToColorInt(next)
+		setHexText(colorIntToHex(color))
+		update({ accentColor: color })
+	}
+
 	const palette = buildNativeConfig(settings)
+	const rgb = colorIntToRgb(currentAccent)
 
 	return (
 		<ScrollView>
@@ -212,7 +240,13 @@ export default function SettingsComponent({ api }: Props) {
 						label="Custom accent color"
 						subLabel="Tint your bubbles and outlines with your own color"
 						value={settings.customAccent}
-						onValueChange={(val: boolean) => update({ customAccent: val })}
+						onValueChange={(val: boolean) => {
+							if (val) {
+								setHexText(colorIntToHex(currentAccent))
+								setHsv(colorIntToHsv(currentAccent))
+							}
+							update({ customAccent: val })
+						}}
 					/>
 					<TableSwitchRow
 						label="Rounded avatars"
@@ -237,8 +271,39 @@ export default function SettingsComponent({ api }: Props) {
 						</View>
 						{settings.customAccent ? (
 							<>
+								<View style={{ gap: 10 }}>
+									<Text variant="body-sm/semibold" color="text-muted">
+										CURRENT COLOR
+									</Text>
+									<View
+										style={{
+											flexDirection: 'row',
+											alignItems: 'center',
+											gap: 12,
+										}}
+									>
+										<View
+											style={{
+												width: 56,
+												height: 56,
+												borderRadius: 16,
+												backgroundColor: colorIntToHex(currentAccent),
+												borderWidth: 2,
+												borderColor: 'rgba(255,255,255,0.28)',
+											}}
+										/>
+										<View style={{ flex: 1, gap: 2 }}>
+											<Text variant="body-md/semibold" color="text-strong">
+												{colorIntToHex(currentAccent)}
+											</Text>
+											<Text variant="body-sm/medium" color="text-muted">
+												RGB {rgb.r}, {rgb.g}, {rgb.b}
+											</Text>
+										</View>
+									</View>
+								</View>
 								<Text variant="body-sm/semibold" color="text-muted">
-									PRESET ACCENTS
+									PRESET COLORS
 								</Text>
 								<View
 									style={{
@@ -251,15 +316,16 @@ export default function SettingsComponent({ api }: Props) {
 									{PRESET_COLORS.map(preset => {
 										const isSelected =
 											(currentAccent & 0xffffff) === (preset.int & 0xffffff)
+										const markerColor = isLightColor(preset.int)
+											? '#111214'
+											: '#FFFFFF'
 										return (
 											<TouchableOpacity
 												key={preset.hex}
-												onPress={() => {
-													setHexText(preset.hex)
-													update({
-														accentColor: preset.int,
-													})
-												}}
+												accessibilityRole="button"
+												accessibilityLabel={preset.name}
+												accessibilityState={{ selected: isSelected }}
+												onPress={() => applyAccent(preset.int)}
 												style={{
 													width: 38,
 													height: 38,
@@ -279,7 +345,7 @@ export default function SettingsComponent({ api }: Props) {
 															width: 10,
 															height: 10,
 															borderRadius: 5,
-															backgroundColor: '#FFFFFF',
+															backgroundColor: markerColor,
 														}}
 													/>
 												) : null}
@@ -287,19 +353,75 @@ export default function SettingsComponent({ api }: Props) {
 										)
 									})}
 								</View>
-								<TextInput
-									label="Accent color"
-									placeholder="#5865F2"
-									value={hexText}
-									maxLength={9}
-									onChange={(text: string) => {
-										setHexText(text)
-										const parsed = hexToColorInt(text)
-										if (parsed !== null) {
-											update({ accentColor: parsed })
-										}
-									}}
-								/>
+								<Text variant="body-sm/semibold" color="text-muted">
+									FINE TUNE
+								</Text>
+								<View style={{ gap: 10 }}>
+									<View style={{ gap: 6 }}>
+										<Text variant="body-sm/semibold" color="text-muted">
+											HUE: {Math.round(hsv.h)}°
+										</Text>
+										<Slider
+											value={hsv.h}
+											minValue={0}
+											maxValue={360}
+											step={1}
+											onChange={(val: number) => applyHsv({ h: val })}
+											accessibilityLabel="Hue"
+										/>
+									</View>
+									<View style={{ gap: 6 }}>
+										<Text variant="body-sm/semibold" color="text-muted">
+											SATURATION: {Math.round(hsv.s)}%
+										</Text>
+										<Slider
+											value={hsv.s}
+											minValue={0}
+											maxValue={100}
+											step={1}
+											onChange={(val: number) => applyHsv({ s: val })}
+											accessibilityLabel="Saturation"
+										/>
+									</View>
+									<View style={{ gap: 6 }}>
+										<Text variant="body-sm/semibold" color="text-muted">
+											BRIGHTNESS: {Math.round(hsv.v)}%
+										</Text>
+										<Slider
+											value={hsv.v}
+											minValue={0}
+											maxValue={100}
+											step={1}
+											onChange={(val: number) => applyHsv({ v: val })}
+											accessibilityLabel="Brightness"
+										/>
+									</View>
+								</View>
+								<View style={{ gap: 4 }}>
+									<TextInput
+										label="Hex color"
+										placeholder="#5865F2"
+										value={hexText}
+										maxLength={9}
+										onChange={(text: string) => {
+											setHexText(text)
+											const parsed = hexToColorInt(text)
+											if (parsed !== null) {
+												setHsv(colorIntToHsv(parsed))
+												update({ accentColor: parsed })
+											}
+										}}
+									/>
+									<Text
+										variant="body-sm/medium"
+										color="text-muted"
+										style={hexIsValid ? undefined : { color: '#F23F43' }}
+									>
+										{hexIsValid
+											? 'Hex updates as you move the sliders.'
+											: 'Use 3 or 6 hex digits, like #FF6B35.'}
+									</Text>
+								</View>
 							</>
 						) : null}
 					</Card>
