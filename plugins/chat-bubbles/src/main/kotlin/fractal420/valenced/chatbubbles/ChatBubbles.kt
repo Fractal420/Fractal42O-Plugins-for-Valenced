@@ -210,15 +210,23 @@ private class SavedHeaderLayout(
     val scales: List<Pair<View, Float>>,
 )
 
+private class SavedMarginSpan(
+    val span: LeadingMarginSpan,
+    val start: Int,
+    val end: Int,
+    val flags: Int,
+)
+
 private class SavedReplyLayout(
-    val previewScale: Float,
-    val childScales: List<Pair<View, Float>>,
-    val leadingScales: List<Pair<View, Float>>,
+    val leading: View?,
+    val order: List<View>,
+    val leadingTranslation: Float,
+    val textPadding: IntArray?,
     val textDirection: Int?,
 ) {
-    var indentSpan: LeadingMarginSpan? = null
-    var indentText: Spannable? = null
-    var indentWidth: Int = -1
+    var reversed = false
+    var removedFrom: Spannable? = null
+    var spans: List<SavedMarginSpan> = emptyList()
 }
 
 private class SavedAvatarLayout(
@@ -654,21 +662,13 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private fun replyLeadingView(row: ViewGroup, preview: View): View? =
         preview.findViewById<View>(id(row, "reply_leading_views"))
 
-    private fun clearReplyIndent(saved: SavedReplyLayout) {
-        val span = saved.indentSpan ?: return
-        saved.indentText?.let { runCatching { it.removeSpan(span) } }
-        saved.indentSpan = null
-        saved.indentText = null
-        saved.indentWidth = -1
-    }
-
     private fun watchReply(row: ViewGroup, preview: View) {
         if (replyWatchers.containsKey(preview)) return
         val ref = WeakReference(row)
         val watcher = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             try {
                 val parent = ref.get() ?: return@OnLayoutChangeListener
-                updateReplyIndent(parent, view)
+                updateOwnReply(parent, view)
             } catch (e: Throwable) {
                 fail("reply", e)
             }
@@ -677,57 +677,62 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         preview.addOnLayoutChangeListener(watcher)
     }
 
-    private fun updateReplyIndent(row: ViewGroup, preview: View) {
+    private fun updateOwnReply(row: ViewGroup, preview: View) {
         val saved = replyLayouts[preview] ?: return
-        val text = replyTextView(row, preview) ?: return
-        val builder = text.text as? Spannable ?: return
-        val leading = replyLeadingView(row, preview) ?: return
-        val width = if (leading.width > 0) leading.width else leading.measuredWidth
-        if (width <= 0) return
+        val leading = saved.leading ?: return
+        if (preview.width <= 0) return
         val density = preview.resources.displayMetrics.density
+        val endMargin = (16f * density + 0.5f).toInt()
+        val targetRight = preview.width - endMargin
+        val tx = (targetRight - leading.right).toFloat()
+        if (leading.translationX != tx) leading.translationX = tx
+        val width = if (leading.width > 0) leading.width else leading.measuredWidth
+        val padding = saved.textPadding ?: return
+        val text = replyTextView(row, preview) ?: return
+        if (width <= 0) return
         val gap = (REPLY_GAP_DP * density + 0.5f).toInt()
-        val old = saved.indentSpan
-        var base = 0
-        for (span in builder.getSpans(0, builder.length, LeadingMarginSpan::class.java)) {
-            if (span === old) continue
-            base += span.getLeadingMargin(true)
-        }
-        val need = (width + gap - base).coerceAtLeast(gap)
-        if (saved.indentText === builder && old != null && saved.indentWidth == need &&
-            builder.getSpanStart(old) >= 0
+        val wantRight = padding[2] + width + gap
+        if (text.paddingLeft != padding[0] || text.paddingTop != padding[1] ||
+            text.paddingRight != wantRight || text.paddingBottom != padding[3]
         ) {
-            return
+            text.setPadding(padding[0], padding[1], wantRight, padding[3])
+            text.requestLayout()
         }
-        if (old != null) {
-            saved.indentText?.let { runCatching { it.removeSpan(old) } }
-        }
-        val span = LeadingMarginSpan.Standard(need, 0)
-        builder.setSpan(span, 0, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        saved.indentSpan = span
-        saved.indentText = builder
-        saved.indentWidth = need
-        text.requestLayout()
-        text.invalidate()
     }
 
     private fun restoreReplyMirror(row: ViewGroup, preview: View) {
         replyWatchers.remove(preview)?.let(preview::removeOnLayoutChangeListener)
         val saved = replyLayouts.remove(preview) ?: return
-        val text = replyTextView(row, preview)
-        clearReplyIndent(saved)
-        text?.let {
-            it.requestLayout()
-            it.invalidate()
+        val leading = saved.leading
+        if (leading != null) {
+            if (leading.translationX != saved.leadingTranslation) {
+                leading.translationX = saved.leadingTranslation
+            }
+            if (saved.reversed && leading is ViewGroup) {
+                val params = saved.order.map { it.layoutParams }
+                leading.removeAllViews()
+                for (i in saved.order.indices) leading.addView(saved.order[i], params[i])
+                saved.reversed = false
+            }
         }
-        if (preview.scaleX != saved.previewScale) preview.scaleX = saved.previewScale
-        for ((child, scale) in saved.childScales) {
-            if (child.scaleX != scale) child.scaleX = scale
+        val text = replyTextView(row, preview) ?: return
+        val padding = saved.textPadding
+        if (padding != null && (text.paddingLeft != padding[0] || text.paddingTop != padding[1] ||
+                text.paddingRight != padding[2] || text.paddingBottom != padding[3])
+        ) {
+            text.setPadding(padding[0], padding[1], padding[2], padding[3])
         }
-        for ((child, scale) in saved.leadingScales) {
-            if (child.scaleX != scale) child.scaleX = scale
+        val direction = saved.textDirection
+        if (direction != null && text.textDirection != direction) text.textDirection = direction
+        val builder = text.text as? Spannable
+        if (builder != null && saved.removedFrom === builder) {
+            for (item in saved.spans) {
+                if (builder.getSpanStart(item.span) < 0) {
+                    runCatching { builder.setSpan(item.span, item.start, item.end, item.flags) }
+                }
+            }
         }
-        val direction = saved.textDirection ?: return
-        if (text != null && text.textDirection != direction) text.textDirection = direction
+        text.requestLayout()
     }
 
     private fun applyReplyMirror(row: ViewGroup, mirrored: Boolean) {
@@ -736,47 +741,50 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             restoreReplyMirror(row, preview)
             return
         }
-        val group = preview as? ViewGroup ?: return
-        val splineId = id(row, "reply_spline")
-        val leadingId = id(row, "reply_leading_views")
+        val leading = replyLeadingView(row, preview)
+        val text = replyTextView(row, preview)
         val saved = replyLayouts.getOrPut(preview) {
-            val childScales = ArrayList<Pair<View, Float>>()
-            val leadingScales = ArrayList<Pair<View, Float>>()
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i) ?: continue
-                childScales += child to child.scaleX
-                if (child.id == leadingId && child is ViewGroup) {
-                    for (j in 0 until child.childCount) {
-                        val item = child.getChildAt(j) ?: continue
-                        leadingScales += item to item.scaleX
-                    }
-                }
+            val order = ArrayList<View>()
+            if (leading is ViewGroup) {
+                for (i in 0 until leading.childCount) leading.getChildAt(i)?.let { order += it }
             }
             SavedReplyLayout(
-                previewScale = preview.scaleX,
-                childScales = childScales,
-                leadingScales = leadingScales,
-                textDirection = replyTextView(row, preview)?.textDirection,
+                leading = leading,
+                order = order,
+                leadingTranslation = leading?.translationX ?: 0f,
+                textPadding = text?.let {
+                    intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom)
+                },
+                textDirection = text?.textDirection,
             )
         }
-        if (preview.scaleX != -1f) preview.scaleX = -1f
-        for ((child, original) in saved.childScales) {
-            val scale = when (child.id) {
-                splineId -> original
-                leadingId -> original
-                else -> -1f
+        val head = saved.leading
+        if (head is ViewGroup && !saved.reversed && saved.order.size > 1) {
+            val params = saved.order.map { it.layoutParams }
+            head.removeAllViews()
+            for (i in saved.order.indices.reversed()) head.addView(saved.order[i], params[i])
+            saved.reversed = true
+        }
+        if (text != null) {
+            val builder = text.text as? Spannable
+            if (builder != null && saved.removedFrom !== builder) {
+                val spans = ArrayList<SavedMarginSpan>()
+                for (span in builder.getSpans(0, builder.length, LeadingMarginSpan::class.java)) {
+                    spans += SavedMarginSpan(
+                        span = span,
+                        start = builder.getSpanStart(span),
+                        end = builder.getSpanEnd(span),
+                        flags = builder.getSpanFlags(span),
+                    )
+                }
+                saved.spans = spans
+                saved.removedFrom = builder
+                for (item in spans) runCatching { builder.removeSpan(item.span) }
+                text.requestLayout()
             }
-            if (child.scaleX != scale) child.scaleX = scale
-        }
-        for ((child, _) in saved.leadingScales) {
-            if (child.scaleX != -1f) child.scaleX = -1f
-        }
-        val text = replyTextView(row, preview) ?: return
-        if (text.textDirection != View.TEXT_DIRECTION_RTL) {
-            text.textDirection = View.TEXT_DIRECTION_RTL
         }
         watchReply(row, preview)
-        updateReplyIndent(row, preview)
+        updateOwnReply(row, preview)
     }
 
     private fun ownBubbleInset(row: View, density: Float): Int {
