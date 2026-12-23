@@ -6,6 +6,8 @@ Use this skill for release, build, workflow or toolchain changes, and when a plu
 
 - `.github/workflows/release.yml` runs on every push to `main` and on manual dispatch. It uses concurrency group `publish-pool` and cancels nothing.
 - It reads each `plugins/*/manifest.json` version. A version without `<id>@<version>.zip` in `pool/` on the `gh-pages` branch is built and published. Then `index.json` updates and changelogs are tagged.
+- `plan-releases.sh` also outputs `tasks`, one `package<PluginName>` Gradle task per planned plugin folder. The build step runs only those tasks instead of `packageAllPlugins`.
+- The release workflow caches Gradle with `actions/setup-java@v5` (`cache: gradle`) and Bun dependencies with `actions/cache@v6` (`~/.bun/install/cache` and `node_modules`, keyed on `package.json`). It deletes `node_modules/@valenced` before `bun install` so unpinned git packages refresh.
 - The same version publishes nothing. Raise the manifest `version` for every plugin code change. Use patch for fixes, minor for new behavior, major for breaking changes.
 - Repository URL for Valenced: `https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/`.
 - `.github/workflows/publish-index.yml` is manual only. Use it after editing `repo.config.json` channel overrides or removing a pool artifact. Do not use it for normal releases.
@@ -14,7 +16,7 @@ Use this skill for release, build, workflow or toolchain changes, and when a plu
 ## Build and workflow rules
 
 - GitHub Actions builds. Do not run `./gradlew packageAllPlugins` on Termux; the Valenced build tool needs `@swc/core`, which has no Android build.
-- Keep workflow actions current: `actions/checkout@v7`, `actions/setup-java@v5`, `oven-sh/setup-bun@v2`. Newer versions remove Node 20 warnings.
+- Keep workflow actions current: `actions/checkout@v7`, `actions/setup-java@v5`, `oven-sh/setup-bun@v2`, `actions/cache@v6`. Newer versions remove Node 20 warnings.
 - Keep `GRADLE_OPTS: --enable-native-access=ALL-UNNAMED` in release and validate workflows.
 - Kotlin plugins download `app.valenced:api` with secret `READ_PACKAGES_TOKEN` (classic token, `read:packages` only). JS-only plugins build without it.
 - `validate.yml` exits with an error unless variable `ACKNOWLEDGE_PR_SECURITY_WARNING` is `true`.

@@ -33,10 +33,27 @@ jobs:
           fetch-depth: 0 # Existing tags, so a re-run doesn't try to recreate one.
 
       - uses: oven-sh/setup-bun@v2
+      - name: Cache Bun dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            node_modules
+          key: ${{ runner.os }}-bun-v1-${{ hashFiles('package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-v1-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle*
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
+
+      - name: Refresh git packages before install
+        run: rm -rf node_modules/@valenced
 
       - run: bun install
 
@@ -49,9 +66,16 @@ jobs:
 
       - name: Build plugins
         if: steps.plan.outputs.count != '0'
-        run: ./gradlew --no-daemon packageAllPlugins
         env:
           GITHUB_TOKEN: ${{ secrets.READ_PACKAGES_TOKEN }} # For Gradle to download the API dependency.
+          GRADLE_TASKS: ${{ steps.plan.outputs.tasks }}
+        run: |
+          if [ -z "$GRADLE_TASKS" ]; then
+              echo "::error::No Gradle package tasks found for the release plan"
+              exit 1
+          fi
+          read -r -a tasks <<< "$GRADLE_TASKS"
+          ./gradlew --no-daemon "${tasks[@]}"
 
       - name: Publish to the pool
         if: steps.plan.outputs.count != '0'
