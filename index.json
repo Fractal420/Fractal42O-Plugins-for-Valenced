@@ -330,7 +330,7 @@
       "author": "Fractal420 (https://github.com/Fractal420 \"GitHub\")",
       "icon": "ImageIcon",
       "channels": {
-        "latest": "1.3.1"
+        "latest": "1.3.2"
       },
       "versions": {
         "1.0.0": {
@@ -389,6 +389,19 @@
           "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.free-app-icons@1.3.1.zip",
           "sha256": "990aeefbaf25ca8db17619c7507d217bca685a6c04fa22c837bd2d82c876d1ed",
           "size": 9452,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.3.2": {
+          "url": "https://fractal420.github.io/Fractal42O-Plugins-for-Valenced/pool/fractal420.free-app-icons@1.3.2.zip",
+          "sha256": "6f1392a0a6a50a58ad692704d97ce633a90e3c25fa3296173ca685d08d49d12a",
+          "size": 9520,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
