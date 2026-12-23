@@ -26,6 +26,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
 import app.valenced.plugins.PluginScope
@@ -104,6 +105,10 @@ private const val DISCORD_EPOCH = 1420070400000L
 private const val PAD_H_DP = 12f
 private const val PAD_V_DP = 8f
 private const val RIGHT_GAP_DP = 8f
+private const val BUBBLE_AVATAR_GAP_DP = 8f
+private const val AVATAR_FALLBACK_DP = 40f
+private const val AVATAR_MARGIN_FALLBACK_DP = 12f
+private const val BUBBLE_LEFT_MIN_DP = 8f
 private const val TAIL_W_DP = 5f
 private const val TAIL_H_DP = 13f
 private const val JOINED_DP = 7f
@@ -114,7 +119,6 @@ private val BUBBLE_TYPES = setOf(
     "CHAT_INPUT_COMMAND",
     "CONTEXT_MENU_COMMAND",
 )
-private val AVATAR_IDS = listOf("author_avatar", "author_avatar_decoration")
 private val TIME_IN_TEXT = Regex("""\d{1,2}[:.]\d{2}(?:\s?[AaPp]\.?[Mm]\.?)?""")
 
 private enum class Mode { NONE, OWN, OTHER }
@@ -194,9 +198,20 @@ private class RowState(val accessories: ViewGroup?) {
     var listener: View.OnLayoutChangeListener? = null
     /** Header visibility before we hid it for an own bubble. Discord never changes it itself. */
     var headerSaved: Int? = null
-    /** Views Discord resets on bind -> the visibility we gave them. */
-    val hidden = HashMap<View, Int>()
+    /** Own avatar visibility before we forced it visible. */
+    var avatarOriginalVisibility: Int? = null
 }
+
+private class SavedAvatarLayout(
+    val parentStart: Boolean,
+    val parentLeft: Boolean,
+    val parentEnd: Boolean,
+    val parentRight: Boolean,
+    val marginStart: Int,
+    val marginEnd: Int,
+    val leftMargin: Int,
+    val rightMargin: Int,
+)
 
 private class SavedText(
     val background: Drawable?,
@@ -268,6 +283,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private val texts = WeakHashMap<TextView, SavedText>()
     private val movedAccessories = WeakHashMap<View, Float>()
     private val avatarSaved = WeakHashMap<View, Pair<ViewOutlineProvider?, Boolean>>()
+    private val avatarLayouts = WeakHashMap<View, SavedAvatarLayout>()
     private var staleScheduled = false
     private var tapRow: WeakReference<ViewGroup>? = null
     private var tapDownTime = 0L
@@ -385,7 +401,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             row.findViewById<View>(id(row, "header"))?.visibility = saved
         }
         state.headerSaved = null
-        state.hidden.clear()
+        // Discord resets the avatar visibility on each bind.
+        state.avatarOriginalVisibility = null
 
         state.mode = modeFor(state)
         styledCount = rows.values.count { it.mode != Mode.NONE }
@@ -492,28 +509,111 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
 
     private fun applyRowChrome(row: ViewGroup, state: RowState, stopping: Boolean = false) {
         val header = row.findViewById<View>(id(row, "header"))
+        val avatar = row.findViewById<View>(id(row, "author_avatar"))
         if (state.mode == Mode.OWN && !stopping) {
             if (header != null) {
                 if (state.headerSaved == null) state.headerSaved = header.visibility
                 if (header.visibility != View.GONE) header.visibility = View.GONE
             }
-            for (name in AVATAR_IDS) {
-                val avatar = row.findViewById<View>(id(row, name)) ?: continue
-                if (avatar.visibility == View.VISIBLE) {
-                    state.hidden[avatar] = View.INVISIBLE
-                    avatar.visibility = View.INVISIBLE
+            if (avatar != null) {
+                if (avatar.visibility != View.VISIBLE) {
+                    if (state.avatarOriginalVisibility == null) {
+                        state.avatarOriginalVisibility = avatar.visibility
+                    }
+                    avatar.visibility = View.VISIBLE
                 }
+                placeOwnAvatar(avatar, row.resources.displayMetrics.density)
             }
+            applyReplyMirror(row, mirrored = true)
         } else {
             state.headerSaved?.let { saved ->
                 if (header != null) header.visibility = saved
             }
             state.headerSaved = null
-            for ((view, ours) in state.hidden) {
-                if (view.visibility == ours) view.visibility = View.VISIBLE
+            if (avatar != null) {
+                state.avatarOriginalVisibility?.let { saved ->
+                    if (avatar.visibility != saved) avatar.visibility = saved
+                }
+                restoreAvatarLayout(avatar)
             }
-            state.hidden.clear()
+            state.avatarOriginalVisibility = null
+            applyReplyMirror(row, mirrored = false)
         }
+    }
+
+    private fun placeOwnAvatar(avatar: View, density: Float) {
+        val lp = avatar.layoutParams as? RelativeLayout.LayoutParams ?: return
+        val saved = avatarLayouts.getOrPut(avatar) {
+            SavedAvatarLayout(
+                parentStart = lp.getRule(RelativeLayout.ALIGN_PARENT_START) != 0,
+                parentLeft = lp.getRule(RelativeLayout.ALIGN_PARENT_LEFT) != 0,
+                parentEnd = lp.getRule(RelativeLayout.ALIGN_PARENT_END) != 0,
+                parentRight = lp.getRule(RelativeLayout.ALIGN_PARENT_RIGHT) != 0,
+                marginStart = lp.marginStart,
+                marginEnd = lp.marginEnd,
+                leftMargin = lp.leftMargin,
+                rightMargin = lp.rightMargin,
+            )
+        }
+        val margin = saved.marginStart.takeIf { it > 0 }
+            ?: saved.leftMargin.takeIf { it > 0 }
+            ?: (AVATAR_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_LEFT)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        lp.addRule(RelativeLayout.ALIGN_PARENT_END, RelativeLayout.TRUE)
+        lp.marginStart = 0
+        lp.leftMargin = 0
+        lp.marginEnd = margin
+        lp.rightMargin = margin
+        avatar.layoutParams = lp
+    }
+
+    private fun restoreAvatarLayout(avatar: View) {
+        val saved = avatarLayouts.remove(avatar) ?: return
+        val lp = avatar.layoutParams as? RelativeLayout.LayoutParams ?: return
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_START)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_LEFT)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_END)
+        lp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        if (saved.parentStart) lp.addRule(RelativeLayout.ALIGN_PARENT_START, RelativeLayout.TRUE)
+        if (saved.parentLeft) lp.addRule(RelativeLayout.ALIGN_PARENT_LEFT, RelativeLayout.TRUE)
+        if (saved.parentEnd) lp.addRule(RelativeLayout.ALIGN_PARENT_END, RelativeLayout.TRUE)
+        if (saved.parentRight) lp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT, RelativeLayout.TRUE)
+        lp.marginStart = saved.marginStart
+        lp.marginEnd = saved.marginEnd
+        lp.leftMargin = saved.leftMargin
+        lp.rightMargin = saved.rightMargin
+        avatar.layoutParams = lp
+    }
+
+    private fun applyReplyMirror(row: ViewGroup, mirrored: Boolean) {
+        val preview = row.findViewById<View>(id(row, "reply_preview_view")) ?: return
+        val previewScale = if (mirrored) -1f else 1f
+        if (preview.scaleX != previewScale) preview.scaleX = previewScale
+        val group = preview as? ViewGroup ?: return
+        val splineId = id(row, "reply_spline")
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i) ?: continue
+            val scale = if (mirrored && child.id != splineId) -1f else 1f
+            if (child.scaleX != scale) child.scaleX = scale
+        }
+    }
+
+    private fun ownBubbleInset(row: View, density: Float): Int {
+        val avatar = row.findViewById<View>(id(row, "author_avatar"))
+        val lp = avatar?.layoutParams
+        val width = avatar?.width?.takeIf { it > 0 }
+            ?: lp?.width?.takeIf { it > 0 }
+            ?: (AVATAR_FALLBACK_DP * density + 0.5f).toInt()
+        val margin = when {
+            lp is RelativeLayout.LayoutParams && lp.marginEnd > 0 -> lp.marginEnd
+            lp is RelativeLayout.LayoutParams && lp.rightMargin > 0 -> lp.rightMargin
+            else -> (AVATAR_MARGIN_FALLBACK_DP * density + 0.5f).toInt()
+        }
+        val gap = (BUBBLE_AVATAR_GAP_DP * density + 0.5f).toInt()
+        return width + margin + gap
     }
 
     private fun applyAvatar(row: ViewGroup) {
@@ -655,7 +755,13 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             val row = text.parent?.parent as? View
             val rowWidth = row?.width?.takeIf { it > 0 }
                 ?: text.resources.displayMetrics.widthPixels
-            val max = (rowWidth * (config.maxWidthPercent / 100f)).toInt().coerceAtLeast(1)
+            var max = (rowWidth * (config.maxWidthPercent / 100f)).toInt().coerceAtLeast(1)
+            if (state.mode == Mode.OWN && row != null) {
+                val density = text.resources.displayMetrics.density
+                val minLeft = (BUBBLE_LEFT_MIN_DP * density + 0.5f).toInt()
+                val fit = rowWidth - ownBubbleInset(row, density) - minLeft
+                if (fit > 0) max = minOf(max, fit)
+            }
             val limit = if (available > 0) minOf(available, max) else max
             remeasuring = true
             try {
@@ -683,7 +789,12 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
     private fun applyLayout(row: ViewGroup, accessories: ViewGroup, state: RowState) {
         if (!enabled) return
         val density = row.resources.displayMetrics.density
-        val target = accessories.width - accessories.paddingRight - (RIGHT_GAP_DP * density + 0.5f).toInt()
+        val gap = if (state.mode == Mode.OWN) {
+            ownBubbleInset(row, density)
+        } else {
+            (RIGHT_GAP_DP * density + 0.5f).toInt()
+        }
+        val target = accessories.width - accessories.paddingRight - gap
         for (i in 0 until accessories.childCount) {
             val child = accessories.getChildAt(i) ?: continue
             if (child is TextView && contentClass.isInstance(child)) {
@@ -811,6 +922,8 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
             restoreText(text)
         }
         for (avatar in avatarSaved.keys.toList()) restoreAvatar(avatar)
+        for (avatar in avatarLayouts.keys.toList()) restoreAvatarLayout(avatar)
+        avatarLayouts.clear()
         for ((view, tx) in movedAccessories.entries.toList()) {
             if (view.translationX != tx) view.translationX = tx
         }
