@@ -695,10 +695,9 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         for (child in saved.previewChildren) {
             val view = child.view
             if (view.parent !== group || view.visibility != View.VISIBLE) continue
-            if (view.id == textId) continue
             val tx = (preview.width - view.left - view.right).toFloat()
             if (view.translationX != tx) view.translationX = tx
-            val scale = if (view.id == leadingId) 1f else -1f
+            val scale = if (view.id == leadingId || view.id == textId) 1f else -1f
             if (view.scaleX != scale) view.scaleX = scale
         }
         for (child in saved.leadingChildren) {
@@ -706,12 +705,10 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
         val text = replyTextView(row, preview) ?: return
         if (text.scaleX != 1f) text.scaleX = 1f
-        val leading = saved.leading
-        if (leading != null) {
-            val gap = (text.left - leading.right).coerceAtLeast(0)
-            val targetRight = preview.width - leading.right - gap
-            val tx = (targetRight - text.right).toFloat()
-            if (text.translationX != tx) text.translationX = tx
+        var relayout = false
+        if (text.textDirection != View.TEXT_DIRECTION_RTL) {
+            text.textDirection = View.TEXT_DIRECTION_RTL
+            relayout = true
         }
         val padding = saved.textPadding
         if (padding != null) {
@@ -723,7 +720,7 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                 text.paddingRight != right || text.paddingBottom != bottom
             ) {
                 text.setPadding(left, top, right, bottom)
-                text.requestLayout()
+                relayout = true
             }
         }
         val gravity = saved.textGravity
@@ -736,7 +733,10 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                 else -> gravity and Gravity.HORIZONTAL_GRAVITY_MASK
             }
             val want = (gravity and Gravity.HORIZONTAL_GRAVITY_MASK.inv()) or wantHorizontal
-            if (text.gravity != want) text.gravity = want
+            if (text.gravity != want) {
+                text.gravity = want
+                relayout = true
+            }
         }
         val alignment = saved.textAlignment
         val wantAlignment = when (alignment) {
@@ -746,7 +746,9 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
         if (wantAlignment != null && text.textAlignment != wantAlignment) {
             text.textAlignment = wantAlignment
+            relayout = true
         }
+        if (relayout) text.requestLayout()
     }
 
     private fun restoreReplyMirror(row: ViewGroup, preview: View) {
@@ -849,8 +851,6 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
                 }
                 saved.spans = spans
                 saved.removedFrom = builder
-                for (item in spans) runCatching { builder.removeSpan(item.span) }
-                text.requestLayout()
             }
         }
         watchReply(row, preview)
