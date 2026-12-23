@@ -520,36 +520,23 @@ private class ChatBubbleHooks(private val scope: PluginScope) {
         }
     }
 
-    private fun hasBias(lp: Any): Boolean =
-        runCatching { lp.javaClass.getField("horizontalBias") }.isSuccess
-
-    private fun headerContent(header: View): ViewGroup? {
-        val group = header as? ViewGroup ?: return null
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i) as? ViewGroup ?: continue
-            if (child.childCount == 0) continue
-            if ((0 until child.childCount).any { j ->
-                    child.getChildAt(j)?.layoutParams?.let(::hasBias) == true
-                }
-            ) return child
+    private fun collectHeaderLeaves(view: View, out: MutableList<Pair<View, Float>>) {
+        if (view is ViewGroup && view.childCount > 0) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i) ?: continue
+                collectHeaderLeaves(child, out)
+            }
+        } else {
+            out += view to view.scaleX
         }
-        return null
     }
 
     private fun collectHeaderScales(header: View, out: MutableList<Pair<View, Float>>) {
-        val group = header as? ViewGroup ?: return
-        val content = headerContent(header)
-        if (content == null) return
         out += header to header.scaleX
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i) ?: continue
-            if (child === content) {
-                for (j in 0 until content.childCount) {
-                    val item = content.getChildAt(j) ?: continue
-                    out += item to item.scaleX
-                }
-            } else {
-                out += child to child.scaleX
+        if (header is ViewGroup) {
+            for (i in 0 until header.childCount) {
+                val child = header.getChildAt(i) ?: continue
+                collectHeaderLeaves(child, out)
             }
         }
     }
